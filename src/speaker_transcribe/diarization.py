@@ -29,6 +29,82 @@ def _make_diarization_hook(progress: ProgressFn | None, on_progress: ProgressBar
     return hook
 
 
+def _shared_trunk_get_embeddings(pipeline, original):
+    """Return a ``get_embeddings`` that runs the embedding trunk once per chunk.
+
+    pyannote extracts one embedding per (chunk, local speaker) pair, passing the
+    same 10-second waveform once for every local speaker. For WeSpeaker ResNet,
+    only the final statistics pooling depends on the speaker mask: fbank
+    extraction and the convolutional trunk are identical for all speakers of a
+    chunk. This computes them once per chunk and pools each speaker's mask over
+    the shared frames. Masks, the exclude-overlap fallback, weights and pooling
+    are pyannote's own; only the redundant trunk passes are removed.
+    """
+    import math
+
+    import numpy as np
+    import torch
+
+    def get_embeddings(file, binary_segmentations, exclude_overlap=False, hook=None):
+        model = getattr(pipeline._embedding, "model_", None)
+        if (
+            pipeline.training
+            or not hasattr(model, "forward_frames")
+            or not hasattr(model, "forward_embedding")
+            or getattr(model, "fbank_only", False)
+        ):
+            return original(file, binary_segmentations, exclude_overlap=exclude_overlap, hook=hook)
+
+        duration = binary_segmentations.sliding_window.duration
+        num_chunks, num_frames, num_speakers = binary_segmentations.data.shape
+        data = binary_segmentations.data
+
+        # Same mask selection as pyannote's SpeakerDiarization.get_embeddings.
+        if exclude_overlap:
+            min_num_samples = pipeline._embedding.min_num_samples
+            num_samples = duration * pipeline._embedding.sample_rate
+            min_num_frames = math.ceil(num_frames * min_num_samples / num_samples)
+            clean_data = data * (1.0 * (np.sum(data, axis=2, keepdims=True) < 2))
+        else:
+            min_num_frames = -1
+            clean_data = data
+
+        chunks_per_batch = max(1, pipeline.embedding_batch_size // max(num_speakers, 1))
+        batch_count = math.ceil(num_chunks / chunks_per_batch)
+        device = pipeline._embedding.device
+        if hook is not None:
+            hook("embeddings", None, total=batch_count, completed=0)
+
+        sliding_window = binary_segmentations.sliding_window
+        embedding_batches = []
+        for i, start in enumerate(range(0, num_chunks, chunks_per_batch), 1):
+            stop = min(start + chunks_per_batch, num_chunks)
+            waveforms, masks = [], []
+            for c in range(start, stop):
+                waveform, _ = pipeline._audio.crop(file, sliding_window[c], mode="pad")
+                waveforms.append(waveform[None])
+                chunk_masks = np.nan_to_num(data[c], nan=0.0).astype(np.float32)
+                clean_masks = np.nan_to_num(clean_data[c], nan=0.0).astype(np.float32)
+                for mask, clean_mask in zip(chunk_masks.T, clean_masks.T, strict=True):
+                    used = clean_mask if np.sum(clean_mask) > min_num_frames else mask
+                    masks.append(torch.from_numpy(used)[None])
+
+            with torch.inference_mode():
+                frames = model.forward_frames(torch.vstack(waveforms).to(device))
+                frames = frames.repeat_interleave(num_speakers, dim=0)
+                embedding_batch = model.forward_embedding(
+                    frames, weights=torch.vstack(masks).to(device)
+                )
+            embedding_batch = embedding_batch.cpu().numpy()
+            embedding_batches.append(embedding_batch)
+            if hook is not None:
+                hook("embeddings", embedding_batch, total=batch_count, completed=i)
+
+        return np.vstack(embedding_batches).reshape(num_chunks, num_speakers, -1)
+
+    return get_embeddings
+
+
 def diarize(
     wav_path: Path,
     settings: Settings,
@@ -62,6 +138,8 @@ def diarize(
         pipeline = DiarizationPipeline.from_pretrained(
             settings.diarization_model, token=settings.hf_token
         )
+    if hasattr(pipeline, "get_embeddings") and hasattr(pipeline, "_embedding"):
+        pipeline.get_embeddings = _shared_trunk_get_embeddings(pipeline, pipeline.get_embeddings)
     hook = _make_diarization_hook(progress, on_progress)
     # The pipeline crops overlapping windows repeatedly for speaker embeddings.
     # A waveform lets pyannote slice memory instead of reopening/decoding the

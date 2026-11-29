@@ -4,7 +4,9 @@
 **5:19.0 to 4:23.8 (1.21×)**, with **2.49× faster ASR** and all 1,029 final segments
 unchanged. The cumulative improvement over the original 9:26.8 baseline is
 **2.15× overall**. See [CPU scheduling measurements](cpu-optimization-options.md)
-for the implementation, additional memory usage and Whisper results. The sections
+for the implementation, additional memory usage and Whisper results. A further
+speaker-embedding change brought the run to **2:16.2 (4.16× cumulative)**; see
+[speaker embedding measurements](speaker-embedding-performance.md). The sections
 below describe the first optimization pass.
 
 Measured on 29 November 2026. The optimized file-transcription pipeline processed the same **86-minute 36-second recording in 5:19.0 instead of 9:26.8**, reducing elapsed time by **43.7%** (**1.78× faster overall**) and saving **4:07.8**. GigaAM decoding was **3.55× faster**, and speaker embeddings were **1.08× faster**. All **1,029 final segments matched exactly**, including text, speaker labels, and start/end timestamps.

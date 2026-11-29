@@ -238,6 +238,10 @@ Notes:
   timings and reproduction commands.
   [CPU scheduling measurements](docs/cpu-optimization-options.md) cover the additional
   parallel decoding and Whisper thread tuning.
+- **Speaker diarization** runs the WeSpeaker embedding trunk once per 10-second
+  window instead of once per local speaker. On the same 86-minute recording this cut
+  embeddings from 3:17 to 1:11 and the full GigaAM run from 4:24 to 2:16 (1.94×), with
+  identical segments; see [speaker embedding measurements](docs/speaker-embedding-performance.md).
 - **Licences:** each model has its own licence; check the model page before
   commercial use.
 
