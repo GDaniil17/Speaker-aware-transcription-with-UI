@@ -226,7 +226,7 @@ SENSEVOICE_LANGUAGES: dict[str, str] = {
     "ko": "Korean",
 }
 
-GIGAAM_LANGUAGES: dict[str, str] = {"ru": "Russian"}
+GIGAAM_LANGUAGES: dict[str, str] = {"ru": "Russian", "en": "English"}
 
 PARAKEET_MODEL = "parakeet-tdt-0.6b-v3"
 QWEN3_ASR_MODEL = "Qwen3-ASR-1.7B"
@@ -257,14 +257,16 @@ VAD_REPO = "istupakov/silero-vad-onnx"
 VAD_FILES = ["config.json", "silero_vad.onnx"]
 ONNX_QUANTIZATION = "int8"
 
-# GigaAM (Sber) exported to ONNX for onnx-asr. The v3 "e2e" models add punctuation, capitals and
-# number normalisation; the others write lowercase words only. The first model
-# is the default.
+# GigaAM v4 uses the official PyTorch backend; v2/v3 use onnx-asr.
+# The first model is the default. v4 uses its punctuated e2e head.
 GIGAAM_VERSIONS: dict[str, str] = {
+    "v4": "GigaAM v4",
     "v3": "GigaAM v3",
     "v2": "GigaAM v2",
 }
 GIGAAM_MODELS: dict[str, str] = {
+    "gigaam-v4-rnnt": "Russian / English · punctuation and capitals, RNN-T decoder",
+    "gigaam-v4-ctc": "Russian / English · punctuation and capitals, CTC decoder",
     "gigaam-v3-e2e-rnnt": "Russian · punctuation and capitals, RNN-T decoder, best accuracy",
     "gigaam-v3-e2e-ctc": "Russian · punctuation and capitals, CTC decoder, slightly faster",
     "gigaam-v3-rnnt": "Russian · lowercase, no punctuation, RNN-T decoder",
@@ -338,8 +340,8 @@ ENGINES: dict[str, Engine] = {
     "gigaam": Engine(
         key="gigaam",
         label="GigaAM (Sber)",
-        description="GigaAM v3 / v2 · Russian only, fast on CPU (ONNX); "
-        "v3 e2e adds punctuation and capitals.",
+        description="GigaAM v4 · Russian / English (PyTorch); "
+        "v3 / v2 · Russian (ONNX). v4 and v3 e2e add punctuation and capitals.",
         models=GIGAAM_MODELS,
         languages=GIGAAM_LANGUAGES,
         install_extra="",  # onnx-asr is a core dependency
@@ -459,3 +461,8 @@ def gigaam_version(model: str) -> str:
 def gigaam_repo_for(model: str) -> str:
     """Hugging Face repo holding a GigaAM model's ONNX files."""
     return GIGAAM_REPOS[gigaam_version(model)]
+
+
+def gigaam_languages(model: str) -> dict[str, str]:
+    """v4 supports Russian and English; older versions support Russian only."""
+    return GIGAAM_LANGUAGES if gigaam_version(model) == "v4" else {"ru": "Russian"}

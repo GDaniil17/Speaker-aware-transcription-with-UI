@@ -27,8 +27,9 @@ dependencies = [
     "torch>=2.2",
     "torchaudio>=2.2",
     "onnxruntime>=1.17",
-    # GigaAM v2 (Russian ASR) on ONNX Runtime; light, so not an optional extra.
+    # GigaAM v2/v3 on ONNX Runtime, v4 through the official PyTorch backend.
     "onnx-asr[cpu,hub]>=0.12",
+    "gigaam @ git+https://github.com/salute-developers/GigaAM.git@e9bbf2e773eedd217c6f0d3b89b9728c41332b7d",
     "numpy>=1.26",
     "streamlit>=1.36",
     "python-dotenv>=1.0",
@@ -68,6 +69,9 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/speaker_transcribe"]
+
+[tool.hatch.metadata]
+allow-direct-references = true
 
 [tool.ruff]
 line-length = 100

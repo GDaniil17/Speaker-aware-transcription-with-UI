@@ -24,7 +24,7 @@ SRT, VTT или JSON.
 - **Субтитры и данные.** Экспорт в `.txt`, `.srt`, `.vtt` и `.json`, с именами
   говорящих или без них.
 - **Пять движков.** Whisper (99 языков), NVIDIA Parakeet, Qwen3-ASR, SenseVoice и
-  GigaAM v3 / v2 для русского языка.
+  GigaAM v4 для русского и английского, а также v3 / v2 для русского.
 - **Использует ваше железо.** Графика Apple Silicon через MLX, видеокарты NVIDIA через
   CUDA или процессор.
 - **Длинные записи.** Можно обработать весь файл, первые N секунд или интервал.
@@ -197,6 +197,7 @@ Mac с чипом M-серии и macOS 14+, а в остальных случа
 | **Parakeet** (NVIDIA) | `parakeet-tdt-0.6b-v3` | 25 европейских, язык определяет сама | уже включён |
 | **Qwen3-ASR** | `Qwen3-ASR-1.7B` + выравнивание по словам | 30 | уже включён |
 | **SenseVoice** | `SenseVoiceSmall` | китайский, кантонский, английский, японский, корейский | уже включён |
+| **GigaAM v4** (Сбер) | `gigaam-v4-rnnt` (по умолчанию), `gigaam-v4-ctc` | русский, английский | уже включён (PyTorch) |
 | **GigaAM v3** (Сбер) | `gigaam-v3-e2e-rnnt`, `gigaam-v3-e2e-ctc`, `gigaam-v3-rnnt`, `gigaam-v3-ctc` | русский | уже включён |
 | **GigaAM v2** (Сбер) | `gigaam-v2-rnnt`, `gigaam-v2-ctc` | русский | уже включён |
 
@@ -207,9 +208,9 @@ Mac с чипом M-серии и macOS 14+, а в остальных случа
 
 | Ваш компьютер | Что выбрать |
 | --- | --- |
-| **Apple Silicon** | Whisper `large-v3-turbo` (MLX, графика), Parakeet (MLX), SenseVoice, GigaAM для русского |
+| **Apple Silicon** | Whisper `large-v3-turbo` (MLX, графика), Parakeet (MLX), SenseVoice, GigaAM v4 для русского / английского |
 | **Видеокарта NVIDIA** | Whisper `large-v3` / `large-v3-turbo`, Parakeet, Qwen3-ASR |
-| **Только процессор** | Whisper `small` / `medium`, `distil-*` для английского, SenseVoice, GigaAM для русского |
+| **Только процессор** | Whisper `small` / `medium`, `distil-*` для английского, SenseVoice, GigaAM v4 для русского / английского |
 
 Полезно знать:
 
@@ -220,12 +221,17 @@ Mac с чипом M-серии и macOS 14+, а в остальных случа
   с чипом M-серии). Можно поставить более быстрые варианты: `uv sync --inexact --extra
   parakeet-mlx` для графики Apple Silicon или `--extra parakeet` (NVIDIA NeMo, несколько
   ГБ) для CUDA. Какой вариант используется, видно в боковой панели.
-- **GigaAM**: выбрав движок, укажите **Версию GigaAM** (v3 или v2), затем модель.
-  Модель по умолчанию, `gigaam-v3-e2e-rnnt`, расставляет знаки препинания и заглавные
-  буквы и пишет числа цифрами («15 марта в 10:00»). Остальные модели v3 и обе модели
-  v2 пишут строчными буквами без пунктуации. Варианты `*-ctc` чуть быстрее `*-rnnt`.
-  Все они работают на процессоре через ONNX и очень быстры; каждая модель весит
-  ~225 МБ.
+- **GigaAM**: выберите **Версию GigaAM** (v4, v3 или v2), затем модель.
+  v4 использует официальный [GigaAM](https://github.com/salute-developers/GigaAM)
+  на PyTorch (CPU или CUDA): русский и английский языки, пунктуация, заглавные
+  буквы и временные метки слов. По умолчанию используется `gigaam-v4-rnnt`, также доступна CTC.
+  Веса RNN-T занимают около 486 МБ, CTC — около 472 МБ; для streaming используются те же веса.
+  v2/v3 сохраняют int8 ONNX backend и выбор только русского языка.
+  Веса v4 скачиваются отдельно в `$HF_HOME/gigaam`
+  (обычно `~/.cache/huggingface/gigaam`); путь можно задать через `GIGAAM_CACHE_DIR`.
+  Обе реализации делят длинные записи через Silero VAD и поддерживают разделение по говорящим.
+  [Исследование потокового API](docs/gigaam-v4-streaming.md) описывает отдельный прототип;
+  приложение расшифровывает загруженные файлы.
 - **Лицензии:** у каждой модели своя лицензия; перед коммерческим использованием
   проверьте страницу модели.
 
@@ -237,7 +243,8 @@ Mac с чипом M-серии и macOS 14+, а в остальных случа
 uv run transcribe --input interview.mp3                     # весь файл → interview.txt + .srt
 uv run transcribe --input meeting.mp4 --start 120 --duration 90 --formats txt json srt vtt
 uv run transcribe --input lecture.m4a --language en --no-diarize --out-dir transcripts
-uv run transcribe --engine gigaam --input call.wav           # GigaAM v3 e2e (по умолчанию)
+uv run transcribe --engine gigaam --input call.wav           # GigaAM v4 RNN-T (по умолчанию)
+uv run transcribe --engine gigaam --model gigaam-v4-ctc --language en --input call.wav
 uv run transcribe --engine gigaam --model gigaam-v2-rnnt --input call.wav
 uv run transcribe --list-models                             # движки, модели, как установить
 ```
@@ -333,8 +340,8 @@ pyannote отключён (`PYANNOTE_METRICS_ENABLED=false`), статистик
 [NVIDIA NeMo / Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3),
 [Qwen3-ASR](https://huggingface.co/Qwen/Qwen3-ASR-1.7B),
 [SenseVoice](https://github.com/FunAudioLLM/SenseVoice),
-[GigaAM](https://github.com/salute-developers/GigaAM) через
-[onnx-asr](https://github.com/istupakov/onnx-asr),
+[GigaAM](https://github.com/salute-developers/GigaAM) (официальный backend v4),
+[onnx-asr](https://github.com/istupakov/onnx-asr) (GigaAM v2/v3 и Parakeet),
 [Streamlit](https://streamlit.io) и [uv](https://github.com/astral-sh/uv).
 
 ## Лицензия

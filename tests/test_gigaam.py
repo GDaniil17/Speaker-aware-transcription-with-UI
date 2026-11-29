@@ -128,17 +128,26 @@ def test_v3_variants_are_cached_independently(monkeypatch):
     assert not hub.repo_files_cached(repo, catalog.GIGAAM_FILES["gigaam-v3-e2e-ctc"])
 
 
-def test_gigaam_engine_is_russian_only():
+def test_gigaam_versions_and_language_coverage():
     engine = catalog.ENGINES["gigaam"]
-    assert engine.languages == {"ru": "Russian"}
-    assert set(engine.models) == set(catalog.GIGAAM_FILES)
-    assert next(iter(engine.models)) == "gigaam-v3-e2e-rnnt"  # the default
+    from speaker_transcribe.gigaam_v4 import MODEL_FILES
+
+    assert engine.languages == {"ru": "Russian", "en": "English"}
+    assert set(engine.models) == set(catalog.GIGAAM_FILES) | set(MODEL_FILES)
+    assert next(iter(engine.models)) == "gigaam-v4-rnnt"  # the default
     for model in engine.models:
         assert catalog.gigaam_version(model) in catalog.GIGAAM_VERSIONS
-        assert catalog.gigaam_repo_for(model) == catalog.GIGAAM_REPOS[catalog.gigaam_version(model)]
+        if model in MODEL_FILES:
+            assert catalog.gigaam_languages(model) == engine.languages
+        else:
+            assert catalog.gigaam_languages(model) == {"ru": "Russian"}
+            assert (
+                catalog.gigaam_repo_for(model)
+                == catalog.GIGAAM_REPOS[catalog.gigaam_version(model)]
+            )
 
 
-@pytest.mark.parametrize("model", list(catalog.GIGAAM_MODELS))
+@pytest.mark.parametrize("model", list(catalog.GIGAAM_FILES))
 def test_downloaded_files_are_exactly_what_onnx_asr_loads(model):
     """Each onnx-asr file pattern matches one downloaded file, so loading works offline."""
     gigaam = pytest.importorskip("onnx_asr.models.gigaam")

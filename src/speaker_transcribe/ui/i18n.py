@@ -187,6 +187,15 @@ RU: dict[str, str] = {
     ),
     # GigaAM version and model picker
     "GigaAM version": "Версия GigaAM",
+    "v4 supports Russian and English with punctuation and capitals (PyTorch).": (
+        "v4 поддерживает русский и английский, пунктуацию и заглавные буквы (PyTorch)."
+    ),
+    "Russian / English · punctuation and capitals, RNN-T decoder": (
+        "Русский / английский · с пунктуацией и заглавными буквами, декодер RNN-T"
+    ),
+    "Russian / English · punctuation and capitals, CTC decoder": (
+        "Русский / английский · с пунктуацией и заглавными буквами, декодер CTC"
+    ),
     "v3 is newer and more accurate. Its e2e models add punctuation and capitals.": (
         "v3 новее и точнее. Модели e2e расставляют знаки препинания и заглавные буквы."
     ),

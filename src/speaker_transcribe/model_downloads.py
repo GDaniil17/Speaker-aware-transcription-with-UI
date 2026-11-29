@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from speaker_transcribe import gigaam_v4
 from speaker_transcribe.catalog import (
     GIGAAM_FILES,
     PARAKEET_ONNX_FILES,
@@ -124,6 +125,8 @@ def model_repos(
     if engine == "sensevoice":
         return [(SENSEVOICE_REPO, None), (VAD_REPO, VAD_FILES)]
     if engine == "gigaam":
+        if model in gigaam_v4.MODEL_FILES:
+            return [(VAD_REPO, VAD_FILES)]  # v4 checkpoints come from the official CDN
         return [
             (gigaam_repo_for(model), GIGAAM_FILES[model]),
             (VAD_REPO, VAD_FILES),
@@ -134,6 +137,12 @@ def model_repos(
 def model_is_cached(engine: str, model: str, backend: str = "auto") -> bool:
     """Check the selected model and its known auxiliary snapshots without network I/O."""
     repos = model_repos(engine, model, backend)
+    if (
+        engine == "gigaam"
+        and model in gigaam_v4.MODEL_FILES
+        and not gigaam_v4.model_is_cached(model)
+    ):
+        return False
     return bool(repos) and all(
         repo_files_cached(repo, patterns) if patterns else repo_in_cache(repo)
         for repo, patterns in repos
@@ -147,6 +156,11 @@ def download_size(engine: str, model: str, backend: str = "auto") -> int | None:
     don't count.
     """
     total = 0
+    if engine == "gigaam" and model in gigaam_v4.MODEL_FILES:
+        size = gigaam_v4.download_size(model)
+        if size is None:
+            return None
+        total += size
     for repo, patterns in model_repos(engine, model, backend):
         if repo_files_cached(repo, patterns) if patterns else repo_in_cache(repo):
             continue
@@ -162,9 +176,17 @@ def download_model(
 ) -> None:
     """Fetch missing snapshots, mapping each repo onto one overall progress bar."""
     repos = model_repos(engine, model, backend)
+    v4 = engine == "gigaam" and model in gigaam_v4.MODEL_FILES
+    if v4:
+
+        def report_v4(stage, fraction, eta):
+            if on_progress:
+                on_progress(stage, fraction / 2, eta)
+
+        gigaam_v4.download_model(model, report_v4)
     if not repos:
         raise RuntimeError(f"No download source is known for {engine} / {model}.")
-    count = len(repos)
+    count = len(repos) + int(v4)
     for index, (repo, patterns) in enumerate(repos):
 
         def report(
@@ -172,11 +194,11 @@ def download_model(
             fraction: float,
             eta: float | None,
             repo_id: str = repo,
-            position: int = index,
+            position: int = index + int(v4),
         ) -> None:
             if on_progress:
                 on_progress(f"{repo_id} · {stage}", (position + fraction) / count, eta)
 
         ensure_repo_downloaded(repo, report, patterns)
         if on_progress:
-            on_progress(f"{repo} · ready", (index + 1) / count, 0.0)
+            on_progress(f"{repo} · ready", (index + 1 + int(v4)) / count, 0.0)

@@ -24,7 +24,7 @@ JSON.
 - **Subtitles and data.** Export `.txt`, `.srt`, `.vtt` or `.json`, with or without
   speaker names.
 - **Five engines.** Whisper (99 languages), NVIDIA Parakeet, Qwen3-ASR, SenseVoice and
-  GigaAM v3 / v2 for Russian.
+  GigaAM v4 for Russian and English, plus v3 / v2 for Russian.
 - **Uses your hardware.** Apple Silicon GPU via MLX, NVIDIA GPUs via CUDA, or the CPU.
 - **Long recordings.** Process a whole file, the first N seconds or a time range; a
   run that gets stuck is retried in smaller chunks automatically.
@@ -192,6 +192,7 @@ to *Settings* changes the interface language only, not the recording language.
 | **Parakeet** (NVIDIA) | `parakeet-tdt-0.6b-v3` | 25 European, auto-detected | included |
 | **Qwen3-ASR** | `Qwen3-ASR-1.7B` + forced aligner | 30 | included |
 | **SenseVoice** | `SenseVoiceSmall` | Chinese, Cantonese, English, Japanese, Korean | included |
+| **GigaAM v4** (Sber) | `gigaam-v4-rnnt` (default), `gigaam-v4-ctc` | Russian, English | included (PyTorch) |
 | **GigaAM v3** (Sber) | `gigaam-v3-e2e-rnnt`, `gigaam-v3-e2e-ctc`, `gigaam-v3-rnnt`, `gigaam-v3-ctc` | Russian | included |
 | **GigaAM v2** (Sber) | `gigaam-v2-rnnt`, `gigaam-v2-ctc` | Russian | included |
 
@@ -202,9 +203,9 @@ engine** button the sidebar shows for a missing engine.
 
 | Your hardware | Good picks |
 | --- | --- |
-| **Apple Silicon** | Whisper `large-v3-turbo` (MLX GPU), Parakeet (MLX), SenseVoice, GigaAM for Russian |
+| **Apple Silicon** | Whisper `large-v3-turbo` (MLX GPU), Parakeet (MLX), SenseVoice, GigaAM v4 for Russian / English |
 | **NVIDIA GPU** | Whisper `large-v3` / `large-v3-turbo`, Parakeet, Qwen3-ASR |
-| **CPU only** | Whisper `small` / `medium`, `distil-*` for English, SenseVoice, GigaAM for Russian |
+| **CPU only** | Whisper `small` / `medium`, `distil-*` for English, SenseVoice, GigaAM v4 for Russian / English |
 
 Notes:
 
@@ -215,12 +216,17 @@ Notes:
   audio on an M-series Mac). Optional faster backends: `uv sync --inexact --extra
   parakeet-mlx` for the Apple Silicon GPU, or `--extra parakeet` (NVIDIA NeMo, several
   GB) for CUDA. The sidebar shows which one is in use.
-- **GigaAM**: after picking the engine, choose **GigaAM version** (v3 or v2), then
-  the model. The default, `gigaam-v3-e2e-rnnt`, writes punctuation, capitals and
-  digits ("15 марта в 10:00"). The other v3 models and both v2 models write lowercase
-  words without punctuation. `*-ctc` variants are a little faster than `*-rnnt`.
-  All of them run on the CPU through ONNX and are very fast; each model is
-  ~225 MB.
+- **GigaAM**: choose **GigaAM version** (v4, v3 or v2), then the model.
+  v4 uses the official [GigaAM](https://github.com/salute-developers/GigaAM)
+  PyTorch backend on CPU or CUDA, with Russian/English recognition, punctuation,
+  capitals and word timestamps. `gigaam-v4-rnnt` is the default; CTC is also available.
+  RNN-T downloads about 486 MB and CTC about 472 MB; streaming uses the same weights.
+  v2/v3 retain their int8 ONNX backend and Russian-only language selection.
+  Official v4 checkpoints are downloaded separately into `$HF_HOME/gigaam`
+  (normally `~/.cache/huggingface/gigaam`); override with `GIGAAM_CACHE_DIR`.
+  Both backends split long recordings with Silero VAD and support speaker attribution.
+  [Streaming API research (Russian)](docs/gigaam-v4-streaming.md) covers a separate
+  prototype; the app transcribes uploaded files.
 - **Licences:** each model has its own licence; check the model page before
   commercial use.
 
@@ -232,7 +238,8 @@ Available after `./run.sh --full` (or `uv sync`):
 uv run transcribe --input interview.mp3                     # whole file → interview.txt + .srt
 uv run transcribe --input meeting.mp4 --start 120 --duration 90 --formats txt json srt vtt
 uv run transcribe --input lecture.m4a --language en --no-diarize --out-dir transcripts
-uv run transcribe --engine gigaam --input call.wav           # GigaAM v3 e2e (default)
+uv run transcribe --engine gigaam --input call.wav           # GigaAM v4 RNN-T (default)
+uv run transcribe --engine gigaam --model gigaam-v4-ctc --language en --input call.wav
 uv run transcribe --engine gigaam --model gigaam-v2-rnnt --input call.wav
 uv run transcribe --list-models                             # engines, models, install hints
 ```
@@ -325,8 +332,8 @@ Built on [Whisper](https://github.com/openai/whisper),
 [NVIDIA NeMo / Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3),
 [Qwen3-ASR](https://huggingface.co/Qwen/Qwen3-ASR-1.7B),
 [SenseVoice](https://github.com/FunAudioLLM/SenseVoice),
-[GigaAM](https://github.com/salute-developers/GigaAM) via
-[onnx-asr](https://github.com/istupakov/onnx-asr),
+[GigaAM](https://github.com/salute-developers/GigaAM) (official v4 backend),
+[onnx-asr](https://github.com/istupakov/onnx-asr) (GigaAM v2/v3 and Parakeet),
 [Streamlit](https://streamlit.io) and [uv](https://github.com/astral-sh/uv).
 
 ## License

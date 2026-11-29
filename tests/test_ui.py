@@ -55,12 +55,18 @@ def test_gigaam_offers_a_version_choice(monkeypatch):
     app.sidebar.selectbox(key="engine_select").set_value("gigaam").run()
     assert not app.exception, app.exception
     version = app.sidebar.radio(key="gigaam_version")
+    assert version.value == "v4"
+    v4_models = app.sidebar.selectbox(key="model_gigaam_v4")
+    assert v4_models.value == "gigaam-v4-rnnt"
+    assert len(v4_models.options) == 2
+
+    version.set_value("v3").run()
     assert version.value == "v3"
     v3_models = app.sidebar.selectbox(key="model_gigaam_v3")
     assert v3_models.value == "gigaam-v3-e2e-rnnt"
     assert all("-v3-" in m for m in v3_models.options)
 
-    version.set_value("v2").run()
+    app.sidebar.radio(key="gigaam_version").set_value("v2").run()
     assert not app.exception, app.exception
     v2_models = app.sidebar.selectbox(key="model_gigaam_v2")
     assert v2_models.options == ["gigaam-v2-rnnt", "gigaam-v2-ctc"]

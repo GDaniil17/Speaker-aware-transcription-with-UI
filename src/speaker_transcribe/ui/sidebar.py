@@ -19,6 +19,7 @@ from speaker_transcribe.catalog import (
     MODEL_GUIDANCE,
     WHISPER_LANGUAGES,
     WHISPER_MODELS,
+    gigaam_languages,
     gigaam_version,
     is_english_only_model,
 )
@@ -273,21 +274,22 @@ def _model_and_language(engine: str, basic_mode: bool) -> tuple[dict[str, object
             model = _gigaam_model_picker()
         else:
             model = st.selectbox(tr("Model"), list(eng.models), key=f"model_{engine}")
-        language = _language_picker(engine, eng.languages, title_case=False)
+        languages = gigaam_languages(model) if engine == "gigaam" else eng.languages
+        language = _language_picker(engine, languages, title_case=False)
 
     options = {"engine": engine, "whisper_model": model, "language": language, "backend": backend}
     return options, resolved_backend
 
 
 def _gigaam_model_picker() -> str:
-    """GigaAM version first (v3 or v2), then that version's model variants."""
+    """GigaAM version first, then that version's model variants."""
     versions = list(GIGAAM_VERSIONS)
     version = st.radio(
         tr("GigaAM version"),
         versions,
         format_func=lambda v: GIGAAM_VERSIONS[v],
         horizontal=True,
-        help=tr("v3 is newer and more accurate. Its e2e models add punctuation and capitals."),
+        help=tr("v4 supports Russian and English with punctuation and capitals (PyTorch)."),
         key="gigaam_version",
     )
     models = [m for m in GIGAAM_MODELS if gigaam_version(m) == version]

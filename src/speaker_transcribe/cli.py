@@ -10,7 +10,12 @@ import argparse
 import sys
 from pathlib import Path
 
-from speaker_transcribe.catalog import DEFAULT_WHISPER_MODEL, ENGINES
+from speaker_transcribe.catalog import (
+    DEFAULT_WHISPER_MODEL,
+    ENGINES,
+    gigaam_languages,
+    gigaam_version,
+)
 from speaker_transcribe.chunking import (
     DEFAULT_CHUNK_LADDER,
     DEFAULT_STALL_TIMEOUT,
@@ -42,7 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
         default="whisper",
         choices=list(ENGINES),
         help="ASR engine. whisper (default), parakeet (NVIDIA, 25 EU langs), "
-        "qwen3-asr (Qwen3-ASR-1.7B, 30 langs), sensevoice, gigaam (GigaAM v3/v2, Russian). "
+        "qwen3-asr (Qwen3-ASR-1.7B, 30 langs), sensevoice, gigaam (v4: ru/en, v3/v2: ru). "
         "Some engines need an extra install — see --list-models.",
     )
     p.add_argument(
@@ -158,14 +163,18 @@ def main(argv: list[str] | None = None) -> int:
     model = args.model or (
         DEFAULT_WHISPER_MODEL if args.engine == "whisper" else next(iter(engine.models))
     )
+    if args.engine == "gigaam" and model not in engine.models:
+        print(f"Error: unknown GigaAM model '{model}'. See --list-models.", file=sys.stderr)
+        return 2
 
     language = None if args.language == "auto" else args.language
-    if engine.languages is None:
+    languages = gigaam_languages(model) if args.engine == "gigaam" else engine.languages
+    if languages is None:
         language = None  # Parakeet auto-detects its language
-    elif language is not None and language not in engine.languages:
+    elif language is not None and language not in languages:
         print(
             f"Error: language '{language}' is not supported by {engine.label}. "
-            f"Supported: {', '.join(sorted(engine.languages))} (or 'auto').",
+            f"Supported: {', '.join(sorted(languages))} (or 'auto').",
             file=sys.stderr,
         )
         return 2
@@ -194,8 +203,15 @@ def main(argv: list[str] | None = None) -> int:
         try_whole_file_first=not args.chunk_first,
         skip_failed_chunks=not args.fail_on_stall,
     )
+    runtime = describe_runtime(settings.backend, settings.device, settings.compute_type)
+    if args.engine == "gigaam":
+        runtime = (
+            f"GigaAM v4 · PyTorch ({settings.device})"
+            if gigaam_version(model) == "v4"
+            else "GigaAM · ONNX (CPU)"
+        )
     print(
-        f"Backend: {describe_runtime(settings.backend, settings.device, settings.compute_type)}"
+        f"Backend: {runtime}"
         f", beam size {settings.beam_size}"
         + (
             f" | Diarization: pyannote · {settings.diarization_device}"

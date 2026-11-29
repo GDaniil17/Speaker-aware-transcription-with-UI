@@ -133,8 +133,8 @@ def sensevoice_available() -> bool:
 
 
 def gigaam_available() -> bool:
-    """True when onnx-asr (the GigaAM backend) is importable."""
-    return importlib.util.find_spec("onnx_asr") is not None
+    """True when both GigaAM backends (v4 and v2/v3) are installed."""
+    return all(importlib.util.find_spec(name) is not None for name in ("onnx_asr", "gigaam"))
 
 
 def engine_available(engine: str) -> bool:
