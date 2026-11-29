@@ -19,7 +19,7 @@ from pathlib import Path
 from speaker_transcribe.catalog import GIGAAM_MODELS, gigaam_languages
 from speaker_transcribe.config import Settings
 from speaker_transcribe.export import export
-from speaker_transcribe.pipeline import run_pipeline
+from speaker_transcribe.pipeline import parallel_diarization_enabled, run_pipeline
 
 
 def main() -> None:
@@ -35,6 +35,7 @@ def main() -> None:
     parser.add_argument("--max-speakers", type=int, default=5)
     parser.add_argument("--stall-timeout", type=float, default=600.0)
     parser.add_argument("--gigaam-workers", type=int, default=0)
+    parser.add_argument("--parallel-diarization", choices=["auto", "on", "off"], default="auto")
     args = parser.parse_args()
     if args.language != "auto" and args.language not in gigaam_languages(args.model):
         parser.error(f"{args.model} does not support language {args.language}")
@@ -59,6 +60,7 @@ def main() -> None:
         stall_timeout=args.stall_timeout,
         skip_failed_chunks=False,
         gigaam_workers=args.gigaam_workers,
+        parallel_diarization=args.parallel_diarization,
     )
     events: list[dict] = []
     done = threading.Event()
@@ -137,6 +139,8 @@ def main() -> None:
             "duration": settings.duration,
             "stall_timeout": settings.stall_timeout,
             "gigaam_workers": settings.gigaam_workers,
+            "parallel_diarization": settings.parallel_diarization,
+            "parallel_diarization_used": parallel_diarization_enabled(settings),
         },
         "platform": platform.platform(),
         "python": platform.python_version(),

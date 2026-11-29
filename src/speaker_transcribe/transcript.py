@@ -20,8 +20,49 @@ class TranscriptSegment:
     text: str
 
 
+# Speaker of a segment whose attribution waits for diarization to finish.
+PENDING_SPEAKER = "\x00pending"
+
+
+class DeferredDiarization(list):
+    """Passed as `diar` while diarization is still running.
+
+    The helpers below then attribute nothing: they keep what attribution needs
+    (times, the unstripped text and word timestamps) on `PendingSegment`s, and
+    `attribute_pending` later runs the very same attribution on them.
+    """
+
+
+@dataclass
+class PendingSegment(TranscriptSegment):
+    """A segment kept for attribution after diarization (see `DeferredDiarization`).
+
+    `words` is None when the engine attributed the whole segment by its times
+    (`speaker_for`), and the word list when it called `split_by_speaker`.
+    """
+
+    words: list[tuple[float, float, str]] | None = None
+
+
+def attribute_pending(
+    start: float,
+    end: float,
+    text: str,
+    words: list[tuple[float, float, str]] | None,
+    diar: list[dict],
+    sp_map: dict,
+) -> Iterator[TranscriptSegment]:
+    """Attribute one deferred segment exactly as the engine would have."""
+    if words is None:
+        yield TranscriptSegment(start, end, speaker_for(start, end, diar, sp_map), text)
+    else:
+        yield from split_by_speaker(start, end, text, words, diar, sp_map)
+
+
 def speaker_for(seg_start: float, seg_end: float, diar: list[dict], sp_map: dict) -> str:
     """Attribute a transcription segment to the speaker with the most overlap."""
+    if isinstance(diar, DeferredDiarization):
+        return PENDING_SPEAKER
     best_speaker = "Unknown"
     best_overlap = 0.0
     for ds in diar:
@@ -43,6 +84,8 @@ def emit_segment(
     text = (text or "").strip()
     if not text:
         return None
+    if isinstance(diar, DeferredDiarization):
+        return PendingSegment(start, end, PENDING_SPEAKER, text)
     return TranscriptSegment(start, end, speaker_for(start, end, diar, sp_map), text)
 
 
@@ -60,6 +103,9 @@ def split_by_speaker(
     reply from the other person. Each word goes to the speaker it overlaps most;
     words with no overlap stay with the piece's main speaker.
     """
+    if isinstance(diar, DeferredDiarization):
+        yield PendingSegment(start, end, PENDING_SPEAKER, text, list(words or []))
+        return
     main = speaker_for(start, end, diar, sp_map)
     if not diar or not words:
         seg = emit_segment(start, end, text, diar, sp_map)

@@ -5,7 +5,8 @@
 unchanged. The cumulative improvement over the original 9:26.8 baseline is
 **2.15× overall**. See [CPU scheduling measurements](cpu-optimization-options.md)
 for the implementation, additional memory usage and Whisper results. A further
-speaker-embedding change brought the run to **2:16.2 (4.16× cumulative)**; see
+speaker-embedding change brought the run to **2:16.2**, and overlapping diarization
+with ASR to **1:32.8 (about 6× cumulative)**; see
 [speaker embedding measurements](speaker-embedding-performance.md). The sections
 below describe the first optimization pass.
 

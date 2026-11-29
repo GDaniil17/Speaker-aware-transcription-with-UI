@@ -62,6 +62,9 @@ class Settings:
     chunk_length: int = 30
     cpu_threads: int = 0  # Whisper: 0 = up to eight performance/physical cores
     gigaam_workers: int = 0  # 0 = up to eight on Apple CPUs, one elsewhere
+    # Diarize while transcribing, attributing speakers once both finish: "auto"
+    # (when diarization uses MPS/CUDA and ASR the CPU), "on" or "off".
+    parallel_diarization: str = "auto"
 
     # Stall recovery. A run that makes no progress for `stall_timeout` seconds is
     # given up on and retried in chunks of `chunk_ladder[0]` seconds, then
@@ -81,6 +84,8 @@ class Settings:
     def __post_init__(self) -> None:
         if self.cpu_threads < 0 or self.gigaam_workers < 0:
             raise ValueError("CPU thread and GigaAM worker counts must be nonnegative")
+        if self.parallel_diarization not in ("auto", "on", "off"):
+            raise ValueError("parallel_diarization must be 'auto', 'on' or 'off'")
         if not self.device or not self.compute_type:
             dev, ct = detect_device()
             self.device = self.device or dev

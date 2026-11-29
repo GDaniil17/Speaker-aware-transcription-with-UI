@@ -273,6 +273,10 @@ def progress_text(message: str) -> str:
         "Preparing audio": "Подготовка аудио",
         "Loading diarization model (local copy)": "Загрузка модели говорящих (локальная копия)",
         "Downloading diarization model": "Скачивание модели говорящих",
+        "Diarizing and transcribing at the same time": (
+            "Определение говорящих и распознавание одновременно"
+        ),
+        "Waiting for diarization to finish": "Ожидание завершения определения говорящих",
         "Diarizing on": "Определение говорящих на",
         "Diarizing:": "Определение говорящих:",
         "Diarizing ·": "Определение говорящих ·",

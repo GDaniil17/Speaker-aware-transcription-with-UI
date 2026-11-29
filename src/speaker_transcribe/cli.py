@@ -99,6 +99,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="GigaAM v4 CPU workers: 0 = auto (up to eight on Apple Silicon), 1 = serial.",
     )
     p.add_argument(
+        "--parallel-diarization",
+        choices=("auto", "on", "off"),
+        default="auto",
+        help="Diarize while transcribing, attributing speakers afterwards. auto = when "
+        "diarization uses MPS/CUDA and ASR the CPU.",
+    )
+    p.add_argument(
         "--stall-timeout",
         type=float,
         default=DEFAULT_STALL_TIMEOUT,
@@ -215,6 +222,7 @@ def main(argv: list[str] | None = None) -> int:
         beam_size=None if args.beam_size == "auto" else int(args.beam_size),
         cpu_threads=args.cpu_threads,
         gigaam_workers=args.gigaam_workers,
+        parallel_diarization=args.parallel_diarization,
         stall_timeout=args.stall_timeout,
         chunk_fallback=not args.no_chunk_fallback,
         chunk_ladder=ladder,

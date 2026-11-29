@@ -1,6 +1,6 @@
 # CPU scheduling optimizations and measurements
 
-**Latest follow-up:** sharing the speaker-embedding trunk across local speakers cut the same full run from 4:23.8 to **2:16.2 (1.94×)** with identical segments; see [speaker embedding measurements](speaker-embedding-performance.md).
+**Latest follow-up:** sharing the speaker-embedding trunk across local speakers cut the same full run from 4:23.8 to **2:16.2 (1.94×)**, and running diarization alongside ASR to **1:32.8**, with identical segments; see [speaker embedding measurements](speaker-embedding-performance.md).
 
 Measured on 29 November 2026, after commit `cf28740`, on the same Apple M4 Pro (12 CPU cores, 24 GiB memory) as [the implemented optimization report](gigaam-v4-performance.md). The scheduling changes and Whisper window fix described below are now enabled in the application. The initial experiments and the later production-path validation are distinguished explicitly.
 

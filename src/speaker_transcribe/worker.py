@@ -27,8 +27,10 @@ from speaker_transcribe.config import Settings
 
 # One transcribed segment as it crosses the process boundary: start, end,
 # speaker, text. Kept as a plain tuple so this module stays free of model types
-# (and out of an import cycle with `engines`).
-Row = tuple[float, float, str, str]
+# (and out of an import cycle with `engines`). A segment whose speaker waits for
+# diarization (`transcript.PendingSegment`) carries its word timestamps as a
+# fifth element.
+Row = tuple
 
 LogFn = Callable[[str], None]
 ProgressFn = Callable[[str, float, float | None], None]
@@ -103,10 +105,14 @@ def _rows_in_process(
     """Transcribe here and now — no isolation, no stall detection."""
     from speaker_transcribe.engines import transcribe
 
-    return [
-        (seg.start, seg.end, seg.speaker, seg.text)
-        for seg in transcribe(wav_path, settings, diar, sp_map, log, on_progress)
-    ]
+    return [_row(seg) for seg in transcribe(wav_path, settings, diar, sp_map, log, on_progress)]
+
+
+def _row(seg) -> Row:
+    words = getattr(seg, "words", None)
+    if words is None:
+        return (seg.start, seg.end, seg.speaker, seg.text)
+    return (seg.start, seg.end, seg.speaker, seg.text, words)
 
 
 def _child_main(conn, parent_pid: int) -> None:
@@ -139,7 +145,7 @@ def _child_main(conn, parent_pid: int) -> None:
             for seg in transcribe(
                 Path(job["wav"]), job["settings"], job["diar"], job["sp_map"], log, progress
             ):
-                conn.send(("segment", seg.start, seg.end, seg.speaker, seg.text))
+                conn.send(("segment", *_row(seg)))
             conn.send(("done",))
         except BaseException as exc:  # noqa: BLE001 — reported to the parent instead
             conn.send(("error", f"{type(exc).__name__}: {exc}", traceback.format_exc()))
@@ -268,7 +274,7 @@ class _ChildRunner:
             last_beat = time.monotonic()
             kind = message[0]
             if kind == "segment":
-                rows.append((message[1], message[2], message[3], message[4]))
+                rows.append(tuple(message[1:]))
             elif kind == "progress":
                 if on_progress:
                     on_progress(message[1], message[2], message[3])

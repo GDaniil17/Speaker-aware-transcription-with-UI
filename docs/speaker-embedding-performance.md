@@ -1,6 +1,6 @@
-# Speaker embeddings: one trunk pass per chunk
+# Speaker embeddings: one trunk pass per chunk, then overlap with ASR
 
-Measured on 29 November 2026, after commit `0a63165`, on the same Apple M4 Pro (12 CPU cores, 24 GiB memory) as the [first optimization report](gigaam-v4-performance.md) and the [CPU scheduling measurements](cpu-optimization-options.md). The change is enabled in the application.
+Measured on 29 November 2026, after commit `0a63165`, on the same Apple M4 Pro (12 CPU cores, 24 GiB memory) as the [first optimization report](gigaam-v4-performance.md) and the [CPU scheduling measurements](cpu-optimization-options.md). Both changes are enabled in the application. The second, [running diarization alongside transcription](#diarizing-while-transcribing), brought the same run to **1:33–1:36**.
 
 ## Result
 
@@ -57,6 +57,36 @@ HF_HUB_OFFLINE=1 .venv/bin/python scripts/benchmark_transcription.py \
 
 Local evidence (ignored by Git): `out/emb-research/mps-10min.json`, `cpu-10min.json`, `full-comparison.json` and `shared-full/`.
 
+## Diarizing while transcribing
+
+After the embedding change, the run was still strictly sequential: about 83 s of diarization (MPS), then 49 s of GigaAM (14 s model loading plus 35 s CPU decoding). ASR waited only because engines attributed speakers while emitting segments. Speaker attribution is a pure function of the ASR output (times, text, word timestamps) and the diarization turns, so it can run later without changing its result.
+
+**Implementation.** When enabled, diarization runs in a background thread of the parent process, and transcription runs as before in the killable worker process. Engines receive a `DeferredDiarization` marker. `speaker_for`, `emit_segment` and `split_by_speaker` then keep the segment times, the unstripped text and the word timestamps instead of attributing. Once all audio is transcribed, the pipeline waits for diarization and calls the same functions on the kept data. For chunked retries this happens in each chunk's own timeline, against the same shifted turns the engine would have received, followed by the same offset addition. The result is therefore the same computation as before, only performed later, and needs no separate tolerance.
+
+- **When it is enabled.** `--parallel-diarization auto|on|off` (`Settings.parallel_diarization`). `auto` enables it only when diarization runs on MPS/CUDA and ASR on the CPU (GigaAM, SenseVoice, Parakeet ONNX, CPU faster-whisper), because only that combination was measured. MLX Whisper/Parakeet would share the GPU with diarization, and an all-CPU run would compete for cores, so both stay sequential unless set to `on`.
+- **Isolation.** It also requires the worker process (`stall_timeout > 0`). GigaAM changes PyTorch's process-wide thread count, so the two stages must not share a process.
+- **Errors.** A diarization error, including after its own MPS-to-CPU retry, is raised once transcription finishes. A transcription error stops diarization at its next progress callback and is then raised.
+- **Progress.** The progress bar follows transcription while it runs, then diarization. Log lines from both stages arrive as they happen, so the UI's per-step durations show time until the next message, not per-stage compute time.
+
+| Run (same 86:36 recording, MPS diarization, GigaAM v4 RNN-T on CPU) | Sequential | Parallel |
+| --- | ---: | ---: |
+| First pair | 136.177 s | 92.791 s |
+| Second pair, run back to back | 138.837 s | 95.511 s |
+| **Speedup** | | **1.47× / 1.45×** |
+
+All four runs produced the same **1,029 segments**, equal to the saved run from before both changes (text, speakers and start/end). The stages slow each other a little: embeddings took 75.5/77.3 s instead of 70.3/71.0 s, and GigaAM decoding 43.4/45.7 s instead of 35.2/37.8 s. Diarization finishes last, so the run now ends 1.5–1.6 s after diarization does. Relative to the original 566.808 s baseline, the cumulative speedup is about **6×** (5.9–6.1×).
+
+The sampled peak sum of process RSS was 3,978/4,658 MiB in parallel runs against 3,794/4,590 MiB in sequential runs. Both models are loaded at the same time, but the sampled peaks overlap too much to quantify the extra memory.
+
+Local evidence (ignored by Git): `out/emb-research/parallel-full/`, `repeat-off/`, `repeat-on/`.
+
+```bash
+HF_HUB_OFFLINE=1 .venv/bin/python scripts/benchmark_transcription.py \
+  --input /path/to/recording.mov --parallel-diarization off --out-dir out/sequential
+HF_HUB_OFFLINE=1 .venv/bin/python scripts/benchmark_transcription.py \
+  --input /path/to/recording.mov --parallel-diarization on --out-dir out/parallel
+```
+
 ## Remaining candidates
 
-After this change, the pipeline is roughly 4 s preparation, 83 s diarization and 49 s GigaAM (13.5 s model loading plus 35 s decoding), run one after another. Speaker attribution happens inside the ASR engine, so ASR currently waits for diarization. Running ASR on CPU while diarization runs on MPS, then attributing speakers afterwards, could hide most of the ASR time; this needs a restructured engine interface and has not been measured.
+Diarization now bounds the run: about 11 s of segmentation and 75 s of embeddings on MPS. The parallel mode was not measured with all-CPU diarization, MLX ASR or CUDA. Caching per-stage results would remove repeated work when the same recording is processed again, but would not speed up the first run.

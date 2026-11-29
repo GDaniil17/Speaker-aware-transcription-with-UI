@@ -242,6 +242,9 @@ Notes:
   window instead of once per local speaker. On the same 86-minute recording this cut
   embeddings from 3:17 to 1:11 and the full GigaAM run from 4:24 to 2:16 (1.94×), with
   identical segments; see [speaker embedding measurements](docs/speaker-embedding-performance.md).
+  When diarization runs on MPS/CUDA and ASR on the CPU, the two now run at the same
+  time and speakers are attributed afterwards (2:16 → 1:33, identical segments);
+  `--parallel-diarization on|off` overrides the `auto` choice.
 - **Licences:** each model has its own licence; check the model page before
   commercial use.
 
