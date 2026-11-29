@@ -518,7 +518,7 @@ def _whisper_parameters(resolved_backend: str) -> dict[str, object]:
         prompt = st.text_area(tr("Initial prompt"), height=80, key="initial_prompt").strip()
         options["initial_prompt"] = prompt or None
         options["chunk_length"] = int(
-            st.slider(tr("Chunk length (s)"), 15, 120, 60, 15, key="chunk_length")
+            st.slider(tr("Chunk length (s)"), 15, 30, 30, 15, key="whisper_chunk_length_v2")
         )
         options["compression_ratio_threshold"] = float(
             st.number_input(

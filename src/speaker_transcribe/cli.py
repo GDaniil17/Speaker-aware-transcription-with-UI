@@ -87,6 +87,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="Beam size, or 'auto' (1 on CPU, 5 on GPU). Higher = slower, more accurate.",
     )
     p.add_argument(
+        "--cpu-threads",
+        type=int,
+        default=0,
+        help="Whisper CPU threads: 0 = auto, up to eight performance/physical cores.",
+    )
+    p.add_argument(
+        "--gigaam-workers",
+        type=int,
+        default=0,
+        help="GigaAM v4 CPU workers: 0 = auto (up to eight on Apple Silicon), 1 = serial.",
+    )
+    p.add_argument(
         "--stall-timeout",
         type=float,
         default=DEFAULT_STALL_TIMEOUT,
@@ -151,6 +163,10 @@ def main(argv: list[str] | None = None) -> int:
         print("Error: --input is required (or use --list-models).", file=sys.stderr)
         return 2
 
+    if args.cpu_threads < 0 or args.gigaam_workers < 0:
+        print("Error: thread and worker counts must be nonnegative.", file=sys.stderr)
+        return 2
+
     engine = ENGINES[args.engine]
     if not engine_available(args.engine):
         print(
@@ -197,6 +213,8 @@ def main(argv: list[str] | None = None) -> int:
         max_speakers=args.max_speakers,
         backend=args.backend,
         beam_size=None if args.beam_size == "auto" else int(args.beam_size),
+        cpu_threads=args.cpu_threads,
+        gigaam_workers=args.gigaam_workers,
         stall_timeout=args.stall_timeout,
         chunk_fallback=not args.no_chunk_fallback,
         chunk_ladder=ladder,

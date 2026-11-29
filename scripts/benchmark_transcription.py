@@ -34,6 +34,7 @@ def main() -> None:
     parser.add_argument("--min-speakers", type=int, default=2)
     parser.add_argument("--max-speakers", type=int, default=5)
     parser.add_argument("--stall-timeout", type=float, default=600.0)
+    parser.add_argument("--gigaam-workers", type=int, default=0)
     args = parser.parse_args()
     if args.language != "auto" and args.language not in gigaam_languages(args.model):
         parser.error(f"{args.model} does not support language {args.language}")
@@ -41,6 +42,8 @@ def main() -> None:
         parser.error("--start must be nonnegative and --duration must be positive")
     if not 1 <= args.min_speakers <= args.max_speakers:
         parser.error("speaker limits must satisfy 1 <= min <= max")
+    if args.gigaam_workers < 0:
+        parser.error("--gigaam-workers must be nonnegative")
     args.out_dir.mkdir(parents=True, exist_ok=True)
     started = time.perf_counter()
     settings = Settings(
@@ -55,6 +58,7 @@ def main() -> None:
         max_speakers=args.max_speakers,
         stall_timeout=args.stall_timeout,
         skip_failed_chunks=False,
+        gigaam_workers=args.gigaam_workers,
     )
     events: list[dict] = []
     done = threading.Event()
@@ -132,6 +136,7 @@ def main() -> None:
             "start": settings.start,
             "duration": settings.duration,
             "stall_timeout": settings.stall_timeout,
+            "gigaam_workers": settings.gigaam_workers,
         },
         "platform": platform.platform(),
         "python": platform.python_version(),

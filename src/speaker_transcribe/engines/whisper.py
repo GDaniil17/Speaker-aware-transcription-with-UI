@@ -11,6 +11,7 @@ from speaker_transcribe.catalog import mlx_repo_for
 from speaker_transcribe.config import Settings
 from speaker_transcribe.engines.common import ProgressBarFn, ProgressFn, cached_model, log
 from speaker_transcribe.hub import ensure_whisper_model_downloaded
+from speaker_transcribe.runtime import perf_cores
 from speaker_transcribe.transcript import TranscriptSegment, speaker_for
 
 
@@ -75,19 +76,33 @@ def transcribe_faster_whisper(
 
     log(progress, f"Loading Whisper model ({settings.whisper_model})…")
     ensure_whisper_model_downloaded(settings.whisper_model, settings.backend, on_progress)
+    cpu_threads = 0
+    if settings.device == "cpu":
+        cpu_threads = settings.cpu_threads or min(8, perf_cores())
     pipeline = cached_model(
-        ("faster-whisper", settings.whisper_model, settings.device, settings.compute_type),
+        (
+            "faster-whisper",
+            settings.whisper_model,
+            settings.device,
+            settings.compute_type,
+            cpu_threads,
+        ),
         lambda: BatchedInferencePipeline(
             WhisperModel(
                 settings.whisper_model,
                 device=settings.device,
                 compute_type=settings.compute_type,
+                cpu_threads=cpu_threads,
             )
         ),
     )
-    pipeline.chunk_length = settings.chunk_length
+    # BatchedInferencePipeline trims every chunk to 3,000 mel frames (30 s).
+    # Clamp old persisted settings as well as direct Python callers.
+    chunk_length = max(1, min(settings.chunk_length, 30))
+    if chunk_length != settings.chunk_length:
+        log(progress, f"Limiting Whisper batch chunks to {chunk_length}s to preserve all audio.")
 
-    log(progress, "Transcribing…")
+    log(progress, f"Transcribing (cpu_threads={cpu_threads}, chunk_length={chunk_length}s)…")
     if on_progress:
         on_progress("Transcribing", 0.0, None)
     segments, info = pipeline.transcribe(
@@ -106,7 +121,7 @@ def transcribe_faster_whisper(
         vad_filter=settings.vad_filter,
         hallucination_silence_threshold=settings.hallucination_silence_threshold,
         batch_size=settings.batch_size,
-        chunk_length=settings.chunk_length,
+        chunk_length=chunk_length,
     )
 
     total = getattr(info, "duration", None) or settings.duration

@@ -211,6 +211,9 @@ Notes:
 
 - **Speed:** on an M-series Mac, Whisper `large-v3-turbo` handles an hour of audio in
   a few minutes. On an older CPU, try `small` first.
+  CPU Whisper now uses up to eight performance/physical cores; override with
+  `--cpu-threads N` (`0` = auto). Batched Whisper chunks are limited to 30 seconds
+  so longer configured chunks cannot silently discard audio.
 - **Parakeet** detects the language itself, so the language selector is disabled. It
   runs on the CPU through ONNX out of the box (~670 MB, about 2 s for a minute of
   audio on an M-series Mac). Optional faster backends: `uv sync --inexact --extra
@@ -225,10 +228,16 @@ Notes:
   Official v4 checkpoints are downloaded separately into `$HF_HOME/gigaam`
   (normally `~/.cache/huggingface/gigaam`); override with `GIGAAM_CACHE_DIR`.
   Both backends split long recordings with Silero VAD and support speaker attribution.
+  On Apple CPUs, v4 decodes up to eight independent pieces in parallel using one
+  shared model and one PyTorch thread per piece. Use `--gigaam-workers 1` for serial
+  execution or `--gigaam-workers N` to override (`0` = auto). Other CPUs default to
+  serial execution; CUDA keeps its existing execution path.
   [Streaming API research (Russian)](docs/gigaam-v4-streaming.md) covers a separate
   prototype; the app transcribes uploaded files.
   [Offline performance measurements](docs/gigaam-v4-performance.md) include before/after
   timings and reproduction commands.
+  [CPU scheduling measurements](docs/cpu-optimization-options.md) cover the additional
+  parallel decoding and Whisper thread tuning.
 - **Licences:** each model has its own licence; check the model page before
   commercial use.
 

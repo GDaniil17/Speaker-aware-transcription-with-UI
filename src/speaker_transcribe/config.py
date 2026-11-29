@@ -59,7 +59,9 @@ class Settings:
     repetition_penalty: float = 1.0
     no_repeat_ngram_size: int = 0
     batch_size: int = 8
-    chunk_length: int = 60
+    chunk_length: int = 30
+    cpu_threads: int = 0  # Whisper: 0 = up to eight performance/physical cores
+    gigaam_workers: int = 0  # 0 = up to eight on Apple CPUs, one elsewhere
 
     # Stall recovery. A run that makes no progress for `stall_timeout` seconds is
     # given up on and retried in chunks of `chunk_ladder[0]` seconds, then
@@ -77,6 +79,8 @@ class Settings:
     hf_token: str | None = field(default_factory=get_hf_token)
 
     def __post_init__(self) -> None:
+        if self.cpu_threads < 0 or self.gigaam_workers < 0:
+            raise ValueError("CPU thread and GigaAM worker counts must be nonnegative")
         if not self.device or not self.compute_type:
             dev, ct = detect_device()
             self.device = self.device or dev

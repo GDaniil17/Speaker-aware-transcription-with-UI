@@ -11,6 +11,53 @@ from speaker_transcribe.config import Settings
 from speaker_transcribe.engines import gigaam
 
 
+def test_parallel_results_preserve_order_despite_out_of_order_completion():
+    from threading import Event
+
+    second_done = Event()
+    completed = []
+
+    def decode(index):
+        if index == 0:
+            assert second_done.wait(5)
+        completed.append(index)
+        if index == 1:
+            second_done.set()
+        return index
+
+    assert list(gigaam._ordered_decode(decode, range(20), 2)) == list(range(20))
+    assert completed.index(1) < completed.index(0)
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_parallel_decode_bounds_work_and_cleans_up_on_close_or_error(fail):
+    from threading import current_thread
+
+    threads = set()
+    submitted = []
+
+    def decode(index):
+        threads.add(current_thread())
+        if fail and index == 0:
+            raise RuntimeError("decode failed")
+        return index
+
+    def source():
+        for index in range(100):
+            submitted.append(index)
+            yield index
+
+    results = gigaam._ordered_decode(decode, source(), 2)
+    if fail:
+        with pytest.raises(RuntimeError, match="decode failed"):
+            next(results)
+    else:
+        assert next(results) == 0
+    results.close()
+    assert len(submitted) == 4  # two workers, at most two windows in flight
+    assert threads and not any(thread.is_alive() for thread in threads)
+
+
 def test_cpu_threads_are_restored_after_failure(monkeypatch):
     import torch
 
