@@ -1,15 +1,15 @@
 # GigaAM v4 offline performance
 
-Measured on 29 November 2026. The optimized file-transcription pipeline processed the same **86-minute 36-second recording in 5:19.0 instead of 9:26.8**, reducing elapsed time by **43.7%** and saving **4:07.8**. GigaAM decoding was **3.55× faster**. All **1,029 final segments matched exactly**, including text, speaker labels, and start/end timestamps.
+Measured on 29 November 2026. The optimized file-transcription pipeline processed the same **86-minute 36-second recording in 5:19.0 instead of 9:26.8**, reducing elapsed time by **43.7%** (**1.78× faster overall**) and saving **4:07.8**. GigaAM decoding was **3.55× faster**, and speaker embeddings were **1.08× faster**. All **1,029 final segments matched exactly**, including text, speaker labels, and start/end timestamps.
 
 ## Full recording results
 
-| Stage | Before | After | Time reduction |
-| --- | ---: | ---: | ---: |
-| GigaAM RNN-T decoding | 5:21.8 | 1:30.7 | 71.8% |
-| Speaker embeddings | 3:32.8 | 3:17.0 | 7.4% |
-| Segmentation | 0:11.9 | 0:11.9 | ≈0% |
-| **Full pipeline** | **9:26.8** | **5:19.0** | **43.7%** |
+| Stage | Before | After | Time reduction | Speedup |
+| --- | ---: | ---: | ---: | ---: |
+| GigaAM RNN-T decoding | 5:21.8 | 1:30.7 | 71.8% | 3.55× |
+| Speaker embeddings | 3:32.8 | 3:17.0 | 7.4% | 1.08× |
+| Segmentation | 0:11.9 | 0:11.9 | ≈0% | ≈1.00× |
+| **Full pipeline** | **9:26.8** | **5:19.0** | **43.7%** | **1.78×** |
 
 Both runs detected **943 speech pieces**. Model/VAD initialization, audio preparation and worker startup are included in the full-pipeline time. Decoding times exclude model loading and VAD, consistently for both versions. Overall throughput increased from approximately **9.2× to 16.3× real time**.
 
