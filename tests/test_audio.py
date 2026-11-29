@@ -58,3 +58,20 @@ def test_slice_wav_clamps_to_the_end_of_the_file(tmp_path):
     piece = slice_wav(prepared, tmp_path / "chunk.wav", start=2.0, end=99.0)
 
     assert wav_duration(piece) == pytest.approx(1.0, abs=0.05)
+
+
+def test_read_samples_preserves_pcm16_extremes(tmp_path):
+    import numpy as np
+
+    from speaker_transcribe.audio import read_wav_samples
+
+    pcm = np.array([-32768, -1, 0, 1, 32767], dtype=np.int16)
+    path = tmp_path / "pcm.wav"
+    with wave.open(str(path), "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(16000)
+        wav.writeframes(pcm.tobytes())
+    actual = read_wav_samples(path)
+    np.testing.assert_array_equal(actual, pcm.astype(np.float32) / 32768.0)
+    assert actual.dtype == np.float32

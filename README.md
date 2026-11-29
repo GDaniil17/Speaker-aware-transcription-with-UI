@@ -227,6 +227,8 @@ Notes:
   Both backends split long recordings with Silero VAD and support speaker attribution.
   [Streaming API research (Russian)](docs/gigaam-v4-streaming.md) covers a separate
   prototype; the app transcribes uploaded files.
+  [Offline performance measurements](docs/gigaam-v4-performance.md) include before/after
+  timings and reproduction commands.
 - **Licences:** each model has its own licence; check the model page before
   commercial use.
 

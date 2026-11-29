@@ -115,4 +115,8 @@ def read_wav_samples(wav_path: str | Path):
         if wf.getframerate() != 16000 or wf.getnchannels() != 1 or wf.getsampwidth() != 2:
             raise RuntimeError("Expected 16 kHz mono 16-bit audio.")
         data = wf.readframes(wf.getnframes())
-    return np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768.0
+    samples = np.frombuffer(data, dtype=np.int16).astype(np.float32)
+    # Normalize in place: a long recording otherwise allocates a second full
+    # float32 waveform (about 330 MB for 86 minutes at 16 kHz).
+    samples /= 32768.0
+    return samples

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from speaker_transcribe.audio import read_wav_samples
 from speaker_transcribe.config import Settings
 from speaker_transcribe.engines.common import ProgressBarFn, ProgressFn, log
 from speaker_transcribe.hub import local_repo_snapshot
@@ -62,11 +63,19 @@ def diarize(
             settings.diarization_model, token=settings.hf_token
         )
     hook = _make_diarization_hook(progress, on_progress)
+    # The pipeline crops overlapping windows repeatedly for speaker embeddings.
+    # A waveform lets pyannote slice memory instead of reopening/decoding the
+    # same prepared WAV thousands of times. All preparation already guarantees
+    # mono 16 kHz PCM16, so the samples match its file decoder.
+    audio = {
+        "waveform": torch.from_numpy(read_wav_samples(wav_path)).unsqueeze(0),
+        "sample_rate": 16000,
+    }
 
     def run_on(device: str):
         pipeline.to(torch.device(device))
         return pipeline(
-            str(wav_path),
+            audio,
             min_speakers=settings.min_speakers,
             max_speakers=settings.max_speakers,
             hook=hook,

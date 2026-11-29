@@ -1,10 +1,7 @@
 """v4 uses the official API, formatted head and absolute word timestamps."""
 
 import io
-import os
-import shutil
 import sys
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -14,18 +11,29 @@ from speaker_transcribe.config import Settings
 from speaker_transcribe.engines import gigaam
 
 
-def test_sdk_finds_bundled_ffmpeg_without_a_system_install(monkeypatch):
-    executable = gigaam.get_ffmpeg()
-    monkeypatch.setenv("PATH", "")
-    monkeypatch.setattr(gigaam, "get_ffmpeg", lambda: executable)
-    runtime = gigaam._ffmpeg_runtime.__wrapped__()
-    try:
-        assert shutil.which("ffmpeg")
-        found = shutil.which("ffmpeg")
-        if not os.path.samefile(found, executable):  # Windows copy fallback
-            assert Path(found).read_bytes() == Path(executable).read_bytes()
-    finally:
-        runtime.cleanup()
+def test_cpu_threads_are_restored_after_failure(monkeypatch):
+    import torch
+
+    calls = []
+    monkeypatch.setattr(gigaam, "is_apple_silicon", lambda: True)
+    monkeypatch.setattr(torch, "get_num_threads", lambda: 8)
+    monkeypatch.setattr(torch, "set_num_threads", calls.append)
+    with pytest.raises(RuntimeError, match="decode failed"), gigaam._cpu_threads("cpu"):
+        raise RuntimeError("decode failed")
+    assert calls == [1, 8]
+
+
+@pytest.mark.parametrize("device,apple", [("cuda", True), ("cpu", False)])
+def test_thread_tuning_leaves_other_backends_alone(monkeypatch, device, apple):
+    import torch
+
+    calls = []
+    monkeypatch.setattr(gigaam, "is_apple_silicon", lambda: apple)
+    monkeypatch.setattr(torch, "get_num_threads", lambda: 8)
+    monkeypatch.setattr(torch, "set_num_threads", calls.append)
+    with gigaam._cpu_threads(device):
+        pass
+    assert calls == []
 
 
 @pytest.mark.parametrize("decoder", ["rnnt", "ctc"])
@@ -36,26 +44,46 @@ def test_v4_uses_e2e_head_and_offsets_words_for_speaker_attribution(monkeypatch,
         SimpleNamespace(start=1.2, end=2.0, text="мир!"),
     ]
 
-    def transcribe(path, **kwargs):
+    import numpy as np
+    import torch
+
+    e2e_head = object()
+    raw_head = object()
+    decoding = object()
+
+    def forward(waveform, lengths, language):
+        assert torch.is_inference_mode_enabled()
+        assert waveform.shape == (1, 48000)
+        assert waveform.dtype == torch.float32
+        assert lengths.tolist() == [48000]
+        assert language == "ru"
+        return "encoded", "encoded_lengths"
+
+    def decode_head(head, selected_decoding, encoded, encoded_lengths, lengths, **kwargs):
+        assert torch.is_inference_mode_enabled()
+        assert head is e2e_head
+        assert selected_decoding is decoding
+        assert (encoded, encoded_lengths) == ("encoded", "encoded_lengths")
         calls.append(kwargs)
-        return {
-            "raw": SimpleNamespace(text="не тот текст", words=[]),
-            "e2e": SimpleNamespace(text="Привет, мир!", words=words),
-        }
+        return [("Привет, мир!", words)]
 
     def load_model(name, **kwargs):
         assert name == f"v4_{decoder}"
         assert kwargs["device"] == "cpu"
-        return SimpleNamespace(transcribe=transcribe)
+        return SimpleNamespace(
+            forward=forward,
+            heads={"e2e": e2e_head, "raw": raw_head},
+            decodings={"e2e": decoding},
+            _decode_head=decode_head,
+        )
 
     monkeypatch.setitem(sys.modules, "gigaam", SimpleNamespace(load_model=load_model))
     monkeypatch.setattr(gigaam, "module_available", lambda _: True)
     monkeypatch.setattr(gigaam, "cached_model", lambda key, build: build())
     monkeypatch.setattr(gigaam_v4, "download_model", lambda *a: None)
     monkeypatch.setattr(gigaam, "ensure_repo_downloaded", lambda *a: None)
-    monkeypatch.setattr(gigaam, "read_wav_samples", lambda _: None)
+    monkeypatch.setattr(gigaam, "read_wav_samples", lambda _: np.zeros(208000, dtype=np.float32))
     monkeypatch.setattr(gigaam, "speech_pieces", lambda _: [(160000, 208000)])
-    monkeypatch.setattr(gigaam, "slice_wav", lambda *a: None)
     settings = Settings(engine="gigaam", whisper_model=f"gigaam-v4-{decoder}", language="ru")
     diar = [
         {"start": 10, "end": 11.1, "speaker": "S0"},
@@ -68,7 +96,7 @@ def test_v4_uses_e2e_head_and_offsets_words_for_speaker_attribution(monkeypatch,
         (10.2, 11.0, "Привет,"),
         (11.2, 12.0, "мир!"),
     ]
-    assert calls == [{"word_timestamps": True, "language": "ru"}]
+    assert calls == [{"word_timestamps": True}]
 
 
 @pytest.mark.parametrize("truncated", [False, True])
@@ -109,3 +137,40 @@ def test_v4_download_cache_size_and_progress_include_vad(monkeypatch, tmp_path):
     assert model_downloads.model_is_cached("gigaam", "gigaam-v4-ctc")
     assert model_downloads.download_size("gigaam", "gigaam-v4-ctc") == 0
     assert fractions == [0.5, 1.0]
+
+
+def test_memory_audio_matches_legacy_wav_rounding(monkeypatch, tmp_path):
+    import wave
+
+    import numpy as np
+
+    from speaker_transcribe.audio import read_wav_samples, slice_wav
+
+    source = tmp_path / "source.wav"
+    pcm = np.arange(100000, dtype=np.int16)
+    with wave.open(str(source), "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(16000)
+        wav.writeframes(pcm.tobytes())
+    lo, hi = 32288, 88288  # lo / rate * rate rounds down by one frame
+    piece = slice_wav(source, tmp_path / "legacy.wav", lo / 16000, hi / 16000)
+    expected = read_wav_samples(piece)
+    seen = []
+
+    def decode(model, samples, device, language):
+        np.testing.assert_array_equal(samples, expected)
+        seen.append(True)
+        return "", []
+
+    monkeypatch.setitem(sys.modules, "gigaam", SimpleNamespace())
+    monkeypatch.setattr(gigaam, "module_available", lambda _: True)
+    monkeypatch.setattr(gigaam, "cached_model", lambda *a: object())
+    monkeypatch.setattr(gigaam_v4, "download_model", lambda *a: None)
+    monkeypatch.setattr(gigaam, "ensure_repo_downloaded", lambda *a: None)
+    monkeypatch.setattr(gigaam, "speech_pieces", lambda _: [(lo, hi)])
+    monkeypatch.setattr(gigaam, "_decode_e2e", decode)
+    monkeypatch.setattr(gigaam, "is_apple_silicon", lambda: False)
+    settings = Settings(engine="gigaam", whisper_model="gigaam-v4-rnnt")
+    assert list(gigaam.transcribe(source, settings, [], {}, None)) == []
+    assert seen == [True]

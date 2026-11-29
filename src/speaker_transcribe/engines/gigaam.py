@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-import os
-import shutil
 from collections.abc import Iterator
-from functools import cache
+from contextlib import contextmanager
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from speaker_transcribe import gigaam_v4
-from speaker_transcribe.audio import get_ffmpeg, read_wav_samples, slice_wav
+from speaker_transcribe.audio import read_wav_samples
 from speaker_transcribe.catalog import (
     GIGAAM_FILES,
     GIGAAM_MODELS,
@@ -29,27 +26,47 @@ from speaker_transcribe.engines.common import (
 )
 from speaker_transcribe.engines.onnx import SAMPLE_RATE, speech_pieces, transcribe_onnx
 from speaker_transcribe.hub import ensure_repo_downloaded
+from speaker_transcribe.runtime import is_apple_silicon
 from speaker_transcribe.transcript import TranscriptSegment, split_by_speaker
 
 
-@cache
-def _ffmpeg_runtime() -> TemporaryDirectory | None:
-    """Make the bundled executable visible to the SDK's hardcoded `ffmpeg` call.
+@contextmanager
+def _cpu_threads(device: str):
+    """Avoid small-operation thread overhead on Apple CPUs; restore on exit."""
+    import torch
 
-    Keep its directory alive for the process lifetime, including concurrent
-    calls. This preserves the launchers' setup without system installations.
-    """
-    if shutil.which("ffmpeg"):
-        return None
-    executable = get_ffmpeg()
-    directory = TemporaryDirectory(prefix="gigaam-ffmpeg-")
-    alias = Path(directory.name) / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+    previous = torch.get_num_threads()
+    limit = device == "cpu" and is_apple_silicon() and previous != 1
+    if limit:
+        torch.set_num_threads(1)
     try:
-        alias.symlink_to(executable)
-    except OSError:  # Windows may not allow symlinks for the current user.
-        shutil.copy2(executable, alias)
-    os.environ["PATH"] = directory.name + os.pathsep + os.environ.get("PATH", "")
-    return directory
+        yield
+    finally:
+        if limit:
+            torch.set_num_threads(previous)
+
+
+def _decode_e2e(model, samples, device: str, language: str | None):
+    """Use the pinned SDK's tensor API and the same timestamp calculation.
+
+    Its public file API starts FFmpeg and decodes both heads for each piece.
+    Calling the shared forward/head helpers preserves E2E output without those
+    costs. Keep this adapter covered when updating the pinned GigaAM revision.
+    """
+    import torch
+
+    with torch.inference_mode():
+        waveform = torch.from_numpy(samples).unsqueeze(0).to(device)
+        lengths = torch.tensor([len(samples)], dtype=torch.long, device=device)
+        encoded, encoded_lengths = model.forward(waveform, lengths, language)
+        return model._decode_head(
+            model.heads["e2e"],
+            model.decodings["e2e"],
+            encoded,
+            encoded_lengths,
+            lengths,
+            word_timestamps=True,
+        )[0]
 
 
 def transcribe(
@@ -86,7 +103,6 @@ def _transcribe_v4(model_name, wav_path, settings, diar, sp_map, progress, on_pr
         raise RuntimeError("GigaAM v4 needs the official gigaam package. Install it with: uv sync")
     import gigaam
 
-    _ffmpeg_runtime()
     gigaam_v4.download_model(model_name, on_progress)
     ensure_repo_downloaded(VAD_REPO, on_progress, VAD_FILES)
     # v4 supports CPU and CUDA. Keep MPS out until its operators are validated.
@@ -98,20 +114,20 @@ def _transcribe_v4(model_name, wav_path, settings, diar, sp_map, progress, on_pr
     )
     if on_progress:
         on_progress("Transcribing (finding speech)", 0.0, None)
-    spans = speech_pieces(read_wav_samples(wav_path))
+    samples = read_wav_samples(wav_path)
+    spans = speech_pieces(samples)
     log(progress, f"Transcribing {len(spans)} speech piece(s) with GigaAM v4 ({device})…")
     started = time.monotonic()
-    with TemporaryDirectory(prefix="gigaam-v4-") as tmp:
-        piece = Path(tmp) / "piece.wav"
+    with _cpu_threads(device):
         for index, (lo, hi) in enumerate(spans, 1):
             start, end = lo / SAMPLE_RATE, hi / SAMPLE_RATE
-            slice_wav(wav_path, piece, start, end)
-            # Public v4 API returns both heads. Use the formatted transcription.
-            result = model.transcribe(str(piece), word_timestamps=True, language=settings.language)
-            result = result["e2e"]
-            text = result.text.strip()
+            # Match slice_wav's time-to-frame rounding from the former file
+            # path, so avoiding FFmpeg does not shift the input by one sample.
+            first, last = int(start * SAMPLE_RATE), int(end * SAMPLE_RATE)
+            text, timed_words = _decode_e2e(model, samples[first:last], device, settings.language)
+            text = text.strip()
             if text:
-                words = [(start + w.start, start + w.end, w.text) for w in result.words or []]
+                words = [(start + w.start, start + w.end, w.text) for w in timed_words or []]
                 yield from split_by_speaker(start, end, text, words, diar, sp_map)
             if on_progress:
                 fraction = index / len(spans)
