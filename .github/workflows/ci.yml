@@ -14,12 +14,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - run: uvx ruff check .
-      - run: uvx ruff format --check .
+      # Use the same Ruff version as local checks, without installing model libraries.
+      - run: uv sync --frozen --only-group dev
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync ruff format --check .
 
   test:
-    # The tests need no model libraries, so the light quick-start requirements
-    # are enough; the full `uv sync` would pull PyTorch for nothing.
+    # Numerical regression tests use real PyTorch tensors and pyannote embeddings.
+    # Install the locked core and dev dependencies, including these model libraries.
     strategy:
       fail-fast: false
       matrix:
@@ -28,9 +30,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - run: uv venv --python 3.12
-      - run: uv pip install -r requirements/ui.txt pytest
-      - run: uv run --no-project python -m pytest -q
+      - run: uv sync --frozen --python 3.12
+      - run: uv run --no-sync python -m pytest -q
 
   windows-launcher:
     runs-on: windows-latest
