@@ -70,7 +70,9 @@ def _cpu_threads(device: str, workers: int = 1):
     with _CPU_THREADS_LOCK:
         previous = torch.get_num_threads()
         # MPS runs the RNN-T loop on the CPU, where small steps favour one thread too.
-        limit = device != "cuda" and (is_apple_silicon() or workers > 1) and previous != 1
+        limit = (
+            not device.startswith("cuda") and (is_apple_silicon() or workers > 1) and previous != 1
+        )
         if limit:
             torch.set_num_threads(1)
         try:

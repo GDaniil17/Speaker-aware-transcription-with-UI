@@ -28,6 +28,12 @@ RU: dict[str, str] = {
     "Sort": "Сортировка",
     "Today": "Сегодня",
     "Media on disk": "На диске",
+    "Cancel": "Отмена",
+    "Delete": "Удалить",
+    "Could not delete recording": "Не удалось удалить запись",
+    "Cached previews will be deleted. Your original file is kept.": (
+        "Превью и кэш записи удалятся. Исходный файл останется на месте."
+    ),
     "Clear history": "Очистить историю",
     "Delete all recordings, transcripts and edits permanently?": (
         "Удалить все записи, расшифровки и правки безвозвратно?"
@@ -73,6 +79,21 @@ RU: dict[str, str] = {
     "Language": "Язык записи",
     "Auto-detect": "Определить автоматически",
     "Backend": "Вычисления",
+    "Sequential": "Последовательно",
+    "2 files": "2 файла одновременно",
+    "4 files": "4 файла одновременно",
+    "Parallel processing": "Параллельная обработка",
+    "Auto considers the model, device and speaker identification.": (
+        "Автовыбор учитывает модель, устройство и разделение говорящих."
+    ),
+    "Concurrent files": "Одновременно файлов",
+    "Processed": "Обработано",
+    "Hardware": "Оборудование",
+    "Set CPU threads": "Задать число потоков CPU",
+    "CPU threads per file": "Потоков CPU на файл",
+    "Logical CPUs available": "Доступно логических процессоров",
+    "Recognition device": "Устройство распознавания",
+    "This model uses CPU.": "Эта модель работает на CPU.",
     "Auto": "Автоматически",
     "Identify speakers": "Определять говорящих",
     "Min speakers": "Мин. говорящих",
@@ -115,6 +136,14 @@ RU: dict[str, str] = {
     "Recordings": "Записи",
     "Lines": "Реплик",
     "No speech": "Нет речи",
+    "Reprocess with current settings": "Обработать заново с текущими настройками",
+    "Start reprocessing": "Начать повторную обработку",
+    "Current settings replace the transcript and edits on success.": (
+        "Применятся настройки слева. После успешной обработки расшифровка и правки будут заменены."
+    ),
+    "The previous result is kept if processing fails.": (
+        "При ошибке предыдущий результат сохранится."
+    ),
     "Retry": "Повторить обработку",
     "Remove recording": "Убрать запись",
     "Remove": "Убрать",

@@ -11,6 +11,16 @@ from speaker_transcribe.ui.player import player_html
 APP = str(Path(__file__).resolve().parents[1] / "app.py")
 
 
+@pytest.fixture(autouse=True)
+def _isolated_previews(tmp_path, monkeypatch):
+    """AppTest must not open real recordings or clear live browser previews."""
+    from speaker_transcribe.ui import media
+
+    monkeypatch.setenv("SPEAKER_LIBRARY", str(tmp_path / "library"))
+    monkeypatch.setattr(media, "set_static_dir", lambda path: None)
+    monkeypatch.setattr(media, "STATIC_DIR", tmp_path / "static")
+
+
 def _run(monkeypatch, basic: bool = False) -> AppTest:
     if basic:
         monkeypatch.setenv("SPEAKER_TRANSCRIBE_BASIC", "1")
@@ -128,3 +138,52 @@ def test_local_multiselect_adds_to_queue_without_duplicates(tmp_path, monkeypatc
     assert not app.exception
     assert app.text_area(key="picked_paths").value.splitlines() == files
     assert any("Transcribe · 3" in button.label for button in app.button)
+
+
+def test_file_workers_default_auto_and_manual(monkeypatch):
+    app = _run(monkeypatch)
+    picker = app.sidebar.selectbox(key="file_workers")
+    assert picker.value == 0
+    assert picker.options[:3] == ["Auto", "Sequential", "2"]
+    for value in (1, 2, 4, 0):
+        app.sidebar.selectbox(key="file_workers").set_value(value).run()
+        assert not app.exception
+        assert app.sidebar.selectbox(key="file_workers").value == value
+
+
+def test_cpu_thread_range_and_cuda_selection(monkeypatch):
+    from speaker_transcribe.ui import sidebar
+
+    monkeypatch.setattr(sidebar, "_cuda_devices", lambda: ["Test GPU", "Second GPU"])
+    monkeypatch.setattr(sidebar.os, "cpu_count", lambda: 12)
+    app = _run(monkeypatch)
+    app.sidebar.toggle(key="manual_cpu").set_value(True).run()
+    app.sidebar.number_input(key="hardware_threads").set_value(12).run()
+    assert app.sidebar.number_input(key="hardware_threads").max == 12
+    app.sidebar.selectbox(key="recognition_device").set_value("cuda:1").run()
+    assert not app.exception
+    assert "CUDA 1 · Second GPU" in app.sidebar.selectbox(key="recognition_device").options
+
+
+@pytest.mark.parametrize(
+    ("saved", "expected"),
+    [
+        ("4", 4),
+        ("auto", 0),
+        ("Автоматически", 0),
+        ("Sequential", 1),
+        ("99", 6),
+        ("invalid", 0),
+        (None, 0),
+        (-2, 0),
+    ],
+)
+def test_file_workers_migrates_existing_session(monkeypatch, saved, expected):
+    from speaker_transcribe.ui import sidebar
+
+    monkeypatch.setattr(sidebar, "max_file_workers", lambda: 6)
+    app = AppTest.from_file(APP, default_timeout=60)
+    app.session_state.file_workers = saved
+    app.run()
+    assert not app.exception
+    assert app.sidebar.selectbox(key="file_workers").value == expected

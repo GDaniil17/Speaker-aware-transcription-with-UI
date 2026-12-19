@@ -31,6 +31,7 @@ from speaker_transcribe.chunking import (
 )
 from speaker_transcribe.config import Settings, get_hf_token
 from speaker_transcribe.engine_install import engine_install_hint, install_command, install_engine
+from speaker_transcribe.file_queue import max_file_workers
 from speaker_transcribe.hub import diarization_model_cached, remote_size
 from speaker_transcribe.model_downloads import (
     ModelDownloadTask,
@@ -77,6 +78,7 @@ class Choices:
     diar_cached: bool
     hf_token: str
     ladder_error: str = ""
+    file_workers: int = 0
     # Settings fields other than input_path and hf_token.
     options: dict[str, object] = field(default_factory=dict)
 
@@ -110,6 +112,68 @@ def _manual():
     st.session_state.preset = "Custom"
 
 
+@st.cache_data(show_spinner=False)
+def _cuda_devices():
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            return [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())]
+    except (ImportError, RuntimeError):
+        pass
+    return []
+
+
+def _hardware_options(engine, model):
+    with st.expander(tr("Hardware")):
+        cores = os.cpu_count() or 1
+        manual = st.toggle(tr("Set CPU threads"), key="manual_cpu")
+        threads = st.number_input(
+            tr("CPU threads per file"),
+            1,
+            cores,
+            min(cores, 8),
+            disabled=not manual,
+            key="hardware_threads",
+        )
+        st.caption(tr("Logical CPUs available") + " · " + str(cores))
+        devices = {"auto": tr("Auto"), "cpu": "CPU"}
+        if mlx_available() or importlib.util.find_spec("torch"):
+            from speaker_transcribe.runtime import mps_available
+
+            if mps_available():
+                devices["mps"] = "Apple GPU · MPS / MLX"
+        for index, name in enumerate(_cuda_devices()):
+            devices[f"cuda:{index}"] = f"CUDA {index} · {name}"
+        selected = st.selectbox(
+            tr("Recognition device"),
+            list(devices),
+            format_func=devices.get,
+            key="recognition_device",
+        )
+        options = {
+            "cpu_threads": int(threads) if manual else 0,
+            "gigaam_workers": int(threads) if manual else 0,
+        }
+        if selected != "auto":
+            if engine == "whisper":
+                options.update(backend="mlx" if selected == "mps" else "faster-whisper")
+            if (
+                engine == "gigaam"
+                and not model.startswith(("gigaam-v4-", "gigaam-multilingual-"))
+                and selected != "cpu"
+            ):
+                st.caption(tr("This model uses CPU."))
+                selected = "cpu"
+            options.update(
+                device=selected if selected.startswith("cuda") else "cpu",
+                compute_type="float16" if selected.startswith("cuda") else "int8",
+                gigaam_device="mps" if selected == "mps" else "cpu",
+                diarization_device=selected if selected.startswith("cuda") else "cpu",
+            )
+        return options
+
+
 def render_sidebar(basic_mode: bool) -> Choices:
     """Draw the settings sidebar and return what was chosen."""
     with st.sidebar:
@@ -137,6 +201,9 @@ def render_sidebar(basic_mode: bool) -> Choices:
 
         engine, engine_ok = _engine_picker(basic_mode)
         options, resolved_backend = _model_and_language(engine, basic_mode)
+        options.update(_hardware_options(engine, str(options["whisper_model"])))
+        if "backend" in options and options["backend"] != "auto":
+            resolved_backend = str(options["backend"])
         model_ready = _model_download(
             engine, str(options["whisper_model"]), resolved_backend, engine_ok
         )
@@ -172,6 +239,7 @@ def render_sidebar(basic_mode: bool) -> Choices:
         diar_cached=diar_cached,
         hf_token=hf_token,
         ladder_error=ladder_error,
+        file_workers=st.session_state.file_workers,
         options=options,
     )
 
@@ -495,9 +563,40 @@ def _audio_range() -> dict[str, object]:
     return {"start": start, "duration": duration}
 
 
+def _normalize_file_workers(value, limit):
+    if isinstance(value, str):
+        text = value.strip().casefold()
+        if text in ("sequential", "последовательно"):
+            value = 1
+        elif text in ("auto", "автоматически"):
+            value = 0
+        else:
+            try:
+                value = int(text)
+            except ValueError:
+                value = 0
+    if type(value) is not int:
+        value = 0
+    return min(limit, max(0, value))
+
+
 def _advanced(engine: str, resolved_backend: str) -> tuple[dict[str, object], str]:
     """Stall recovery and decoder parameters. Returns (options, chunk-ladder error)."""
     with st.expander(tr("Advanced settings")):
+        limit = max_file_workers()
+        labels = {0: tr("Auto"), 1: tr("Sequential")}
+        labels.update({i: str(i) for i in range(2, limit + 1)})
+        previous = st.session_state.get("file_workers", 0)
+        normalized = _normalize_file_workers(previous, limit)
+        if type(previous) is not int or previous != normalized:
+            st.session_state.file_workers = normalized
+        st.selectbox(
+            tr("Parallel processing"),
+            list(labels),
+            format_func=labels.get,
+            key="file_workers",
+            help=tr("Auto considers the model, device and speaker identification."),
+        )
         options, ladder_error = _stall_recovery()
         if engine == "whisper":
             options.update(_whisper_parameters(resolved_backend))

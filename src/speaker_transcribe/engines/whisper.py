@@ -90,7 +90,8 @@ def transcribe_faster_whisper(
         lambda: BatchedInferencePipeline(
             WhisperModel(
                 settings.whisper_model,
-                device=settings.device,
+                device="cuda" if settings.device.startswith("cuda") else settings.device,
+                device_index=int(settings.device.split(":")[1]) if ":" in settings.device else 0,
                 compute_type=settings.compute_type,
                 cpu_threads=cpu_threads,
             )

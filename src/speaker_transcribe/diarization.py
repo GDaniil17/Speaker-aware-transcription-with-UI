@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 from speaker_transcribe.audio import read_wav_samples
@@ -141,7 +142,21 @@ def _load_pipeline(settings: Settings, progress: ProgressFn | None):
     return pipeline
 
 
+_pipeline_lock = threading.Lock()
+
+
 def diarize(
+    wav_path: Path,
+    settings: Settings,
+    progress: ProgressFn | None,
+    on_progress: ProgressBarFn | None = None,
+):
+    # The shared pyannote pipeline changes device and state during inference.
+    with _pipeline_lock:
+        return _diarize(wav_path, settings, progress, on_progress)
+
+
+def _diarize(
     wav_path: Path,
     settings: Settings,
     progress: ProgressFn | None,

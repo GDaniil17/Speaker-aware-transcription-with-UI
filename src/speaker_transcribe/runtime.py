@@ -88,8 +88,8 @@ def gigaam_device(settings) -> str:
 
     if settings.engine != "gigaam" or settings.whisper_model not in gigaam_v4.MODEL_FILES:
         return "cpu"
-    if settings.device == "cuda":
-        return "cuda"
+    if settings.device.startswith("cuda"):
+        return settings.device
     choice = settings.gigaam_device
     if choice == "auto":
         gpu_diarization = settings.diarize and settings.diarization_device != "cpu"
@@ -113,7 +113,7 @@ def detect_diarization_device() -> str:
 
 def auto_beam_size(device: str) -> int:
     """Beam size on auto: 1 (greedy) on CPU, 5 on GPU."""
-    return 5 if device == "cuda" else 1
+    return 5 if device.startswith("cuda") else 1
 
 
 def hardware_profile() -> str:

@@ -5,9 +5,8 @@ makes stall recovery possible: a Python thread stuck inside a model's decode
 loop cannot be interrupted, but a child process can be killed, the audio cut
 smaller and the work restarted (see `chunking.run_with_fallback`).
 
-The child stays alive between calls, so a model is loaded once per run and
-reloaded only after a stall forced a kill. With `stall_timeout <= 0` there is
-nothing to enforce, so calls run in this process exactly as they used to.
+Studio leases workers across files and batches. Standalone runs keep a child
+for one recording or run in process with the watchdog disabled.
 """
 
 from __future__ import annotations
@@ -20,7 +19,10 @@ import time
 import traceback
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
+from multiprocessing.util import Finalize
 from pathlib import Path
+from queue import Empty, LifoQueue
 
 from speaker_transcribe.chunking import StalledError, format_clock
 from speaker_transcribe.config import Settings
@@ -236,6 +238,9 @@ class _ChildRunner:
             try:
                 self._start()
             except Exception as exc:  # noqa: BLE001 — degrade instead of failing the run
+                if _active_pool.get() is not None:
+                    self._kill()
+                    raise RuntimeError(f"Could not start ASR worker: {exc}") from exc
                 if log:
                     log(
                         f"⚠️ Could not start the transcription worker process ({exc}); "
@@ -291,6 +296,66 @@ class _ChildRunner:
                 raise RuntimeError(message[1])
 
 
+class WorkerPool:
+    """Exclusive leases on persistent ASR processes. Processes start lazily."""
+
+    def __init__(self, size=4):
+        self._idle = LifoQueue()
+        self._runners = [_ChildRunner(0) for _ in range(size)]
+        for runner in self._runners:
+            self._idle.put(runner)
+        # Close non-daemon children before multiprocessing joins them at exit.
+        self._finalize = Finalize(self, self._close, args=(self._runners,), exitpriority=15)
+
+    @staticmethod
+    def _close(runners):
+        for runner in runners:
+            runner.close()
+
+    def trim(self, width: int):
+        """Keep the most recently used idle workers. Never interrupt another batch."""
+        idle = []
+        try:
+            for _ in self._runners:
+                try:
+                    idle.append(self._idle.get_nowait())
+                except Empty:
+                    break
+            for runner in idle[width:]:
+                runner.close()
+        finally:
+            for runner in reversed(idle):
+                self._idle.put(runner)
+
+    def close(self):
+        self._finalize()
+
+    @contextmanager
+    def activate(self):
+        token = _active_pool.set(self)
+        try:
+            yield
+        finally:
+            _active_pool.reset(token)
+
+    @contextmanager
+    def lease(self, timeout):
+        runner = self._idle.get()
+        try:
+            runner._stall_timeout = timeout
+            if runner._proc is not None and not runner._proc.is_alive():
+                runner._kill()
+            yield runner.run
+        except BaseException:
+            runner._kill()
+            raise
+        finally:
+            self._idle.put(runner)
+
+
+_active_pool: ContextVar[WorkerPool | None] = ContextVar("asr_pool", default=None)
+
+
 RunUnitFn = Callable[..., list[Row]]
 
 
@@ -298,9 +363,14 @@ RunUnitFn = Callable[..., list[Row]]
 def transcription_runner(stall_timeout: float) -> Iterator[RunUnitFn]:
     """Yield `run(wav, settings, diar, sp_map, log, on_progress) -> rows`.
 
-    Isolated in a killable child process when `stall_timeout` is positive, and
-    plain in-process calls otherwise.
+    Studio always leases a process, with timeout zero disabling its watchdog.
+    Standalone calls use an ephemeral child only when the watchdog is enabled.
     """
+    pool = _active_pool.get()
+    if pool is not None:
+        with pool.lease(stall_timeout) as run:
+            yield run
+        return
     if stall_timeout <= 0:
         yield _rows_in_process
         return

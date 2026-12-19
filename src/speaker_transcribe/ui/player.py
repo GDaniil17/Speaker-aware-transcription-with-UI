@@ -12,7 +12,7 @@ import streamlit.components.v1 as components
 
 from speaker_transcribe.transcript import TranscriptSegment
 from speaker_transcribe.ui.i18n import tr
-from speaker_transcribe.ui.media import audio_fallback_urls, player_src
+from speaker_transcribe.ui.media import audio_fallback_urls, managed_video, player_src
 from speaker_transcribe.ui.waveform import waveform
 
 ASSETS = Path(__file__).resolve().parent / "assets"
@@ -163,10 +163,15 @@ def render_transcript(item):
             st.session_state["save_error_" + item.uid] = str(exc)
 
     ack = st.session_state.pop("ack_" + item.uid, False)
-    media = None if ack else item.preview()
-    src = player_src(media) if media else None
-    video = bool(media and src and media.is_video and not src.endswith(".mp3"))
-    quick, fallback = audio_fallback_urls(media) if video else (None, None)
+    media = item.preview()
+    # Re-register Streamlit-managed media across reruns or Streamlit retires the URL.
+    src = player_src(media) if media and (not ack or managed_video(media)) else None
+    video = bool(media and src and media.is_video and not src.endswith((".mp3", ".audio.mp4")))
+    quick, fallback = audio_fallback_urls(media) if video and not ack else (None, None)
+    if src and src.endswith(".audio.mp4"):
+        _, fallback = audio_fallback_urls(media)
+    if not ack and media and not src:
+        st.warning(tr("Audio preview unavailable."))
     error = st.session_state.get("save_error_" + item.uid)
     if error:
         st.error(error)
@@ -188,7 +193,7 @@ def render_transcript(item):
     _editor(
         key=key,
         on_change=save,
-        identity=item.uid + tr("Speaker"),
+        identity=item.uid + tr("Speaker") + str((item.timeline or {}).get("total", "")),
         page=page,
         rev=item.draft.get("rev"),
         failed=bool(error),

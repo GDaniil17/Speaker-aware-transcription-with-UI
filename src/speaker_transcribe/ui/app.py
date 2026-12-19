@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
-import tempfile
 from datetime import datetime
 from pathlib import Path
 
@@ -24,7 +22,7 @@ from speaker_transcribe.ui.library import (
     search_library,
 )
 from speaker_transcribe.ui.player import render_transcript
-from speaker_transcribe.ui.run import run_with_progress, show_last_run, show_token_needed
+from speaker_transcribe.ui.run import show_last_run, show_token_needed, start_batch, watch_batch
 from speaker_transcribe.ui.sidebar import Choices, render_sidebar
 from speaker_transcribe.ui.source import render_source
 
@@ -43,6 +41,9 @@ def main(app_dir: Path) -> None:
     .st-key-library button[kind="primary"] {background:#5277ee1a;border-color:#6489ef;
         color:inherit;box-shadow:inset 3px 0 #6489ef}
     .st-key-library button p {text-align:left}
+    .st-key-library [class*="st-key-remove_"] button {justify-content:center}
+    .st-key-library [class*="st-key-remove_"] button p {font-size:22px;opacity:.72}
+    .st-key-library [class*="st-key-remove_"] button:hover {color:#dc3545;background:#dc354513}
     </style>""")
     if "recordings" not in st.session_state:
         st.session_state.recordings, st.session_state.read_errors = load_library()
@@ -61,6 +62,8 @@ def main(app_dir: Path) -> None:
     choices = render_sidebar(basic_mode)
     for message in st.session_state.read_errors:
         st.warning(message)
+    if "pending_batch" in st.session_state:
+        watch_batch()
     with st.container(key="uploadBox"), st.expander(tr("Add recordings"), expanded=not library):
         sources = render_source()
         if sources:
@@ -82,13 +85,8 @@ def main(app_dir: Path) -> None:
         show_token_needed()
     elif run:
         batch = [Recording(source) for source in sources]
-        for index, item in enumerate(batch, 1):
-            st.text(f"{index} / {len(batch)}   ·   {item.source.name}")
-            _process(item, choices)
-            library[item.uid] = item
         st.session_state.batch_number = st.session_state.get("batch_number", 0) + 1
-        st.session_state.active = next((r.uid for r in batch if r.segments), batch[0].uid)
-        st.rerun()
+        start_batch(batch, choices)
     if library:
         _workspace(library, choices)
 
@@ -207,6 +205,35 @@ def _choose_archive(library, hits):
     _download([ready[uid] for uid in selected], selection)
 
 
+def _delete_items(items):
+    state = st.session_state
+    for item in items:
+        try:
+            item.delete()
+        except (OSError, ValueError) as exc:
+            st.error(f"{tr('Could not delete recording')} · {exc}")
+            return
+        state.recordings.pop(item.uid, None)
+        for prefix in ("ack_", "save_error_", "formats_", "title_", "editor_"):
+            state.pop(prefix + item.uid, None)
+        if state.get("active") == item.uid:
+            state.active = None
+    st.rerun()
+
+
+def _confirm_delete(item):
+    st.text(item.title or item.source.name)
+    st.write(tr("Delete the local copy, transcript and edits permanently?"))
+    st.caption(tr("Cached previews will be deleted. Your original file is kept."))
+    cancel, remove = st.columns(2)
+    if cancel.button(tr("Cancel"), use_container_width=True):
+        st.rerun()
+    if remove.button(
+        tr("Delete"), type="primary", key="confirm_" + item.uid, use_container_width=True
+    ):
+        _delete_items([item])
+
+
 def _workspace(library: dict[str, Recording], choices: Choices) -> None:
     active = st.session_state.get("active")
     if active not in library:
@@ -265,7 +292,16 @@ def _workspace(library: dict[str, Recording], choices: Choices) -> None:
                     st.caption(
                         tr("Today") if day == datetime.now().date() else day.strftime("%d.%m.%Y")
                     )
-                if st.button(
+                entry, remove = st.columns([5, 1], gap="small", vertical_alignment="center")
+                if remove.button(
+                    "×",
+                    key="remove_" + uid,
+                    help=tr("Remove recording"),
+                    type="tertiary",
+                    use_container_width=True,
+                ):
+                    st.dialog(tr("Remove recording"))(_confirm_delete)(item)
+                if entry.button(
                     _display_name(item),
                     key=uid,
                     type="primary" if active == uid else "secondary",
@@ -286,12 +322,7 @@ def _workspace(library: dict[str, Recording], choices: Choices) -> None:
         with st.popover(tr("Clear history"), use_container_width=True):
             st.write(tr("Delete all recordings, transcripts and edits permanently?"))
             if st.button(tr("Delete all"), type="primary", key="clear_history"):
-                for r in library.values():
-                    if r.folder.exists():
-                        shutil.rmtree(r.folder, ignore_errors=True)
-                st.session_state.recordings.clear()
-                st.session_state.active = None
-                st.rerun()
+                _delete_items(list(library.values()))
     item = library[active]
     with right:
         heading, menu = st.columns([6, 1])
@@ -306,63 +337,22 @@ def _workspace(library: dict[str, Recording], choices: Choices) -> None:
                 item.save()
                 st.session_state.active = active
                 st.rerun()
-            if st.checkbox(tr("Remove recording"), key="delete_" + active):
-                st.write(tr("Delete the local copy, transcript and edits permanently?"))
-                if st.button(tr("Remove"), key=f"remove_{active}"):
-                    if item.folder.exists():
-                        shutil.rmtree(item.folder)
-                    del library[active]
-                    st.session_state.recordings.pop(active, None)
-
-                    st.session_state.active = next(iter(library), None)
-                    st.rerun()
         details = [item.model]
         if item.detector != "off":
             details.append({"gigaam": "GigaAM VAD", "silero": "Silero VAD"}[item.detector])
         st.caption("  ·  ".join(details))
-        if item.error:
-            st.error(item.error)
-            if st.button(tr("Retry"), disabled=not choices.can_run):
+        with st.popover(tr("Reprocess with current settings"), use_container_width=True):
+            st.write(tr("Current settings replace the transcript and edits on success."))
+            st.caption(tr("The previous result is kept if processing fails."))
+            if st.button(tr("Start reprocessing"), type="primary", disabled=not choices.can_run):
                 if choices.needs_token:
                     show_token_needed()
                 else:
-                    _process(item, choices)
-                    st.rerun()
-        elif item.segments:
+                    start_batch([item], choices)
+        if item.error:
+            st.error(item.error)
+        if item.segments:
             render_transcript(item)
-        else:
+        elif not item.error:
             st.warning(tr("No speech detected in the selected fragment."))
         show_last_run(item.timeline)
-
-
-def _transcribe(item: Recording, choices: Choices) -> None:
-    """Isolate failures and keep each temporary input only for its own run."""
-    item.error = ""
-    try:
-        with tempfile.TemporaryDirectory(prefix="recording_") as folder:
-            source = item.source
-            path = source.path
-            if source.uploaded is not None:
-                target = Path(folder) / ("input" + Path(source.name).suffix)
-                target.write_bytes(source.uploaded.getbuffer())
-                path = str(target)
-            settings = choices.settings_for(path)
-            item.model = settings.whisper_model
-            item.detector = settings.silence_filter
-            item.segments = run_with_progress(settings)
-            item.timeline = st.session_state.pop("run_timeline", None)
-            if item.segments is None:
-                item.error = st.session_state.pop("run_error", tr("Failed"))
-    except OSError as exc:
-        item.error = str(exc)
-
-
-def _process(item, choices):
-    try:
-        if not (item.folder / "result.json").exists():
-            item.error = tr("Processing interrupted")
-            item.save()
-        _transcribe(item, choices)
-        item.save()
-    except (OSError, ValueError) as exc:
-        item.error = f"{tr('Could not save recording')} · {exc}"

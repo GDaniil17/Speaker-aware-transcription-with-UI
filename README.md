@@ -12,7 +12,7 @@ Whisper (or another local speech-recognition engine) writes the text, and
 check the result next to the video, fix names or lines, and download TXT, SRT, VTT or
 JSON.
 
-![Transcript editor: video with captions, speaker-labelled lines and export buttons](docs/screenshots/transcript-editor.png)
+![Studio with a recordings library, waveform, speaker labels and transcript search](docs/screenshots/transcript-editor.png)
 
 ## Features
 
@@ -174,8 +174,14 @@ You only need the token once. After the first run the model is cached in
 4. **Add recordings** by selecting several audio or video files at once, or enter
    local paths, one per line. Each recording is copied to disk when processing starts.
 5. Set **Audio range** if needed. The range and sidebar options apply to each file.
-6. Click **Transcribe**. Files run in order. A failure leaves the other results
-   available. Select the failed recording to retry with the current settings.
+6. Click **Transcribe**. Under **Advanced settings → Parallel processing**,
+   Auto picks a limit based on the engine, model, CPU and speaker settings.
+   Choose Sequential or any file count up to the available logical CPU count. The longest files start
+   first. Each result is saved independently. Retry failed recordings separately.
+
+   Studio keeps ASR processes warm between batches. Each can hold a model copy.
+   Choose Sequential for low-memory systems. Changing the limit affects the
+   next batch. Speaker identification shares one pyannote instance.
 7. Switch between **Recordings** to play, edit and export. Speaker names, line
    assignments, text and export settings are separate for each recording.
    By default, `meeting.v2.wav` exports as `meeting.v2.srt`, `.txt`, `.vtt` or
@@ -219,7 +225,9 @@ Search within a recording, then replace one match or all matches. Place the care
 inside a line to split it. Split times are estimated from the caret position.
 Merging retains the first speaker. Undo and redo apply to the current editor
 and reset when switching recordings. Sort by date, name or duration. Use the
-••• menu to rename or remove recordings. Older items may lack duration data.
+••• menu to rename a recording. Click **×** beside any recording and confirm
+to delete its local copy, transcript, edits, waveform cache and playback previews.
+The imported original and shared models stay in place. Older items may lack duration data.
 
 Studio opens by default. **Focus mode** hides the library and sidebar while
 editing. Select a preset before processing a batch. Interview sets exactly two
@@ -229,8 +237,11 @@ compatible presets. Manual changes to VAD or speaker settings select Custom.
 
 FFmpeg computes waveform peaks in streaming blocks. Click the waveform to seek
 or use the arrow keys to move five seconds. Zoom with + and − around playback.
-The first open of a long recording may take time. For media above 950 MB the
-player uses an audio-only MP3 preview with the standard static server enabled.
+The first open of a long recording may take time. Streamlit limits static files to
+200 MiB. MP4, M4V and WebM files between 200 and 350 MiB use the in-memory
+media endpoint. Larger recordings and other oversized formats use audio-only
+previews. An MP3 fallback is available when the browser cannot decode video.
+Keep static serving enabled for audio previews.
 
 ## Engines and models
 
@@ -306,6 +317,8 @@ Notes:
   `--parallel-diarization on|off` overrides the `auto` choice.
 - **Licences:** each model has its own licence; check the model page before
   commercial use.
+
+See [Mac file queue benchmarks](docs/mac-file-queue.md) for timings with one, two and four processes.
 
 ## Command line
 

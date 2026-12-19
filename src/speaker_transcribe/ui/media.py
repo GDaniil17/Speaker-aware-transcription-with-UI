@@ -1,9 +1,8 @@
 """The recording shown next to the transcript: inline, or served from ./static.
 
-Media up to 150 MB is inlined as a `data:` URI. Larger files are exposed under
-the app's `static/` folder, which Streamlit serves at `app/static/...` when
-`server.enableStaticServing` is on (see .streamlit/config.toml). Video that a
-browser may not decode also gets an MP3 copy of its audio as a fallback.
+Small files are inlined. Streamlit static serving supports up to 200 MiB.
+Larger MP4/WebM files use Streamlit's media endpoint within a memory budget.
+For unsupported formats and very large sources we offer a seekable audio proxy.
 """
 
 from __future__ import annotations
@@ -11,7 +10,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import os
-import re
 import shutil
 import subprocess
 import tempfile
@@ -44,11 +42,10 @@ _MIME_BY_EXT = {
 }
 
 MAX_INLINE_BYTES = 150 * 1024 * 1024
-MAX_STATIC_PREVIEW_BYTES = 950 * 1024 * 1024
-
-# Video every current browser decodes; anything else gets an MP3 fallback.
-_UNIVERSAL_VIDEO_CODECS = {"h264", "vp8", "vp9", "av1"}
-_UNIVERSAL_VIDEO_EXTS = {".mp4", ".m4v", ".webm", ".mov"}
+# Streamlit rejects larger app/static files with HTTP 404. Its media endpoint
+# supports byte ranges but holds the entire source in RAM, so cap that path too.
+MAX_STATIC_PREVIEW_BYTES = 200 * 1024 * 1024
+MAX_MANAGED_VIDEO_BYTES = 350 * 1024 * 1024
 
 # Streamlit serves the `static/` folder next to the app's entry script. The
 # entry script sets this at start-up (see `ui.app.main`).
@@ -126,7 +123,6 @@ def _static_media_url(media: Media) -> str | None:
     try:
         STATIC_DIR.mkdir(parents=True, exist_ok=True)
         target = STATIC_DIR / f"preview_{_preview_key(media)}{media.ext or '.bin'}"
-        clear_static_previews(keep=target.name)
         if not target.exists():
             if media.kind == "bytes":
                 target.write_bytes(media.payload)
@@ -166,25 +162,10 @@ def static_serving_works() -> bool:
         probe.unlink(missing_ok=True)
 
 
-def _video_codec(path: Path) -> str | None:
-    """Codec of the first video stream, read from `ffmpeg -i` (no ffprobe needed)."""
-    try:
-        out = subprocess.run(
-            [get_ffmpeg(), "-hide_banner", "-nostdin", "-i", str(path)],
-            capture_output=True,
-            text=True,
-            timeout=60,
-        ).stderr
-    except (OSError, RuntimeError, subprocess.SubprocessError):
-        return None
-    match = re.search(r"Stream #\S+.*?: Video: (\w+)", out)
-    return match.group(1) if match else None
-
-
 @st.cache_resource
 def _mp3_jobs() -> dict:
     """MP3 previews being encoded, shared across reruns and sessions."""
-    return {"lock": threading.Lock(), "running": set()}
+    return {"lock": threading.Lock(), "running": set(), "discarded": set()}
 
 
 def _encode_mp3(source: Path | bytes, ext: str, target: Path) -> None:
@@ -211,7 +192,7 @@ def _encode_mp3(source: Path | bytes, ext: str, target: Path) -> None:
                 "-c:a",
                 "libmp3lame",
                 "-b:a",
-                "96k",
+                "64k",
                 str(part),
             ]
             if subprocess.run(cmd, capture_output=True).returncode == 0:
@@ -259,28 +240,17 @@ def audio_fallback_urls(media: Media) -> tuple[str | None, str | None]:
         key = _preview_key(media)
         target = STATIC_DIR / f"preview_{key}.mp3"
         url = f"app/static/{target.name}"
-        clear_static_previews(keep=target.name)  # other media's previews
         if target.is_file() and target.stat().st_size:
             return None, url
         quick = None
         if media.ext == ".mkv" and media.kind == "path":
             audio = target.with_suffix(".audio.mp4")
-            if audio.exists() or _copy_audio(Path(media.payload), audio):
+            if (
+                audio.exists() or _copy_audio(Path(media.payload), audio)
+            ) and audio.stat().st_size <= MAX_STATIC_PREVIEW_BYTES:
                 quick = f"app/static/{audio.name}"
-        if media.kind == "bytes":
-            # A directory rather than NamedTemporaryFile: Windows will not let
-            # ffmpeg open a file this process still holds open.
-            with tempfile.TemporaryDirectory(prefix="probe_") as tmp:
-                probe = Path(tmp) / f"probe{media.ext}"
-                probe.write_bytes(media.payload[: 4 * 1024 * 1024])  # the header is enough
-                codec = _video_codec(probe)
-            source: Path | bytes = media.payload
-        else:
-            codec = _video_codec(Path(media.payload))
-            source = Path(media.payload)
+        source = Path(media.payload) if media.kind == "path" else media.payload
     except OSError:
-        return None, None
-    if media.ext in _UNIVERSAL_VIDEO_EXTS and codec in _UNIVERSAL_VIDEO_CODECS:
         return None, None
 
     jobs = _mp3_jobs()
@@ -296,17 +266,49 @@ def audio_fallback_urls(media: Media) -> tuple[str | None, str | None]:
         finally:
             with jobs["lock"]:
                 jobs["running"].discard(key)
+                if key in jobs["discarded"]:
+                    jobs["discarded"].remove(key)
+                    target.unlink(missing_ok=True)
 
     threading.Thread(target=work, name=f"mp3-preview-{key}", daemon=True).start()
     return quick, url
 
 
+def managed_video(media: Media) -> bool:
+    return media.ext in {".mp4", ".m4v", ".webm"} and (
+        MAX_STATIC_PREVIEW_BYTES < media.size <= MAX_MANAGED_VIDEO_BYTES
+    )
+
+
+def discard_previews(media: Media | None) -> None:
+    if media:
+        key = _preview_key(media)
+        jobs = _mp3_jobs()
+        with jobs["lock"]:
+            if key in jobs["running"]:
+                jobs["discarded"].add(key)
+            for f in STATIC_DIR.glob(f"preview_{key}.*"):
+                f.unlink(missing_ok=True)
+
+
 def player_src(media: Media) -> str | None:
     """`data:` URI when small enough to inline, else an `app/static/...` URL."""
+    if managed_video(media) and st.runtime.exists():
+        url = st.runtime.get_instance().media_file_mgr.add(
+            media.payload, media.mime, "recording-player"
+        )
+        return url.lstrip("/")
     if media.size > 12 * 1024 * 1024 and static_serving_works():
         if media.size > MAX_STATIC_PREVIEW_BYTES:
             # Very large video and lossless files get a seekable audio proxy.
-            target = STATIC_DIR / f"preview_{_preview_key(media)}.mp3"
+            key = _preview_key(media)
+            target = STATIC_DIR / f"preview_{key}.mp3"
+            if media.ext == ".mkv" and media.kind == "path" and not target.exists():
+                quick = target.with_suffix(".audio.mp4")
+                if (
+                    quick.exists() or _copy_audio(Path(media.payload), quick)
+                ) and quick.stat().st_size <= MAX_STATIC_PREVIEW_BYTES:
+                    return f"app/static/{quick.name}"
             if not target.exists():
                 source = Path(media.payload) if media.kind == "path" else media.payload
                 _encode_mp3(source, media.ext, target)

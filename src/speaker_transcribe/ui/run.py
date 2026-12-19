@@ -4,19 +4,23 @@ from __future__ import annotations
 
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 
 import streamlit as st
 
 from speaker_transcribe.catalog import DIARIZATION_MODEL
 from speaker_transcribe.config import Settings
+from speaker_transcribe.file_queue import budget, max_file_workers, parallelism
 from speaker_transcribe.pipeline import run_pipeline
-from speaker_transcribe.transcript import TranscriptSegment
 from speaker_transcribe.ui.formatting import (
     format_duration,
     format_step_duration,
     format_total_duration,
 )
 from speaker_transcribe.ui.i18n import progress_text, tr
+from speaker_transcribe.ui.library import Recording
+from speaker_transcribe.worker import WorkerPool
 
 
 class _LiveStatus:
@@ -27,10 +31,8 @@ class _LiveStatus:
     elapsed clock ticking instead of only updating when the percentage changes.
     """
 
-    def __init__(self, status, bar_slot) -> None:
-        self.status = status
-        self.bar_slot = bar_slot
-        self.bar = bar_slot.progress(0.0, text=tr("Preparing…"))
+    def __init__(self) -> None:
+        self.started = 0.0
         # Written by the worker thread, read by the main thread.
         self._lock = threading.Lock()
         self._logs: list[tuple[str, float]] = []
@@ -38,6 +40,20 @@ class _LiveStatus:
         self._frac = 0.0
         self._eta: float | None = None
         self._oneshot: str | None = None
+
+    def timeline(self):
+        end = time.monotonic()
+        steps = []
+        for index, (msg, start) in enumerate(self._logs):
+            if not msg.startswith("Done —"):
+                stop = self._logs[index + 1][1] if index + 1 < len(self._logs) else end
+                steps.append((msg, stop - start))
+        return {"total": end - self.started, "steps": steps}
+
+    def attach(self, status, bar_slot):
+        self.status = status
+        self.bar_slot = bar_slot
+        self.bar = bar_slot.progress(0.0, text=tr("Preparing…"))
         # Main-thread state.
         self._written = 0
         self._oneshot_shown = False
@@ -45,9 +61,7 @@ class _LiveStatus:
         self._stage_started = 0.0
         self._step_slot = None
         self._step_text = ""
-        self._step_raw = ""
         self._step_started = 0.0
-        self.steps: list[tuple[str, float]] = []
 
     # --- worker thread ---------------------------------------------------------
 
@@ -71,7 +85,6 @@ class _LiveStatus:
         if self._step_slot is None:
             return
         took = at - self._step_started
-        self.steps.append((self._step_raw, took))
         self._step_slot.markdown(f"✓ {self._step_text} · **{format_step_duration(took)}**")
         self._step_slot = None
 
@@ -86,7 +99,6 @@ class _LiveStatus:
             if msg.startswith("Done —"):
                 continue
             self._step_text = progress_text(msg)
-            self._step_raw = msg
             self._step_started = at
             self._step_slot = self.status.empty()
         if self._step_slot is not None:
@@ -156,53 +168,117 @@ def show_last_run(timeline: dict | None) -> None:
         st.markdown(f"**{tr('Total time')} · {format_total_duration(timeline['total'])}**")
 
 
-def run_with_progress(settings: Settings) -> list[TranscriptSegment] | None:
-    """Run the pipeline, showing live progress. Returns None when it failed."""
-    st.session_state.pop("run_error", None)
-    run_started = time.monotonic()
-    status = st.status(tr("Working…"), expanded=True)
-    live = _LiveStatus(status, st.empty())
-    box: dict[str, object] = {}
+@st.cache_resource
+def _pool():
+    return WorkerPool(max_file_workers())
 
-    def worker() -> None:
-        try:
-            box["segments"] = run_pipeline(settings, progress=live.log, on_progress=live.progress)
-        except Exception as exc:  # re-raised on the main thread below
-            box["error"] = exc
 
-    thread = threading.Thread(target=worker, daemon=True)
-    thread.start()
-    try:
-        while thread.is_alive():
-            live.refresh()
-            time.sleep(0.5)
-        thread.join()
-        live.refresh()  # flush any final logs / progress
-        live.finish_step(time.monotonic())
-        if "error" in box:
-            raise box["error"]  # type: ignore[misc]
-    except Exception as exc:
-        live.bar_slot.empty()
-        status.update(
-            label=f"{tr('Failed')} · {format_duration(time.monotonic() - run_started)}",
-            state="error",
-        )
-        st.session_state.pop("run_timeline", None)
-        st.session_state.run_error = str(exc) or type(exc).__name__
-        if isinstance(exc, RuntimeError):
-            st.error(f"⚠️ {exc}")
-        else:
-            st.exception(exc)
-        return None
-
-    segments: list[TranscriptSegment] = box.get("segments") or []  # type: ignore[assignment]
-    live.bar_slot.empty()
-    total_seconds = time.monotonic() - run_started
-    st.session_state.run_timeline = {"total": total_seconds, "steps": live.steps}
-    status.markdown(f"**{tr('Total time')} · {format_total_duration(total_seconds)}**")
-    status.update(
-        label=f"{tr('Done')} · {format_duration(total_seconds)}",
-        state="complete",
-        expanded=False,
+def _execute(pool: WorkerPool, item: Recording, settings: Settings, live: _LiveStatus):
+    """No Streamlit calls here. Persist results even if the page reruns."""
+    live.started = time.monotonic()
+    candidate = replace(
+        item, error="", model=settings.whisper_model, detector=settings.silence_filter, draft={}
     )
-    return segments
+    try:
+        with pool.activate():
+            candidate.segments = run_pipeline(
+                settings, progress=live.log, on_progress=live.progress
+            )
+        candidate.timeline = live.timeline()
+        candidate.save()
+        candidate.edit({})
+    except Exception as exc:
+        # Keep the last successful transcript and edits after a failed rerun.
+        item.error = str(exc) or type(exc).__name__
+        try:
+            item.save()
+            item.edit(item.draft)
+        except OSError:
+            pass
+        return
+    item.segments = candidate.segments
+    item.model = candidate.model
+    item.detector = candidate.detector
+    item.timeline = candidate.timeline
+    item.error = ""
+    item.draft = {}
+    item.__dict__.pop("_summary", None)
+
+
+def start_batch(items, choices):
+    """Stage inputs once, then let the next available worker take the longest file."""
+    ready = []
+    for item in items:
+        try:
+            if not (item.folder / "result.json").exists():
+                item.error = tr("Processing interrupted")
+                item.save()
+            ready.append(item)
+        except (OSError, ValueError) as exc:
+            item.error = f"{tr('Could not save recording')} · {exc}"
+        st.session_state.recordings[item.uid] = item
+    if not ready:
+        st.session_state.active = items[0].uid
+        st.rerun()
+    settings = choices.settings_for(ready[0].source.path)
+    width = parallelism(settings, len(ready), choices.file_workers)
+    settings = budget(settings, width)
+    pool = _pool()
+    pool.trim(width)
+    executor = ThreadPoolExecutor(max_workers=width, thread_name_prefix="recording")
+    jobs = []
+    try:
+        for item in sorted(ready, key=lambda r: -r.duration):
+            live = _LiveStatus()
+            future = executor.submit(
+                _execute, pool, item, replace(settings, input_path=item.source.path), live
+            )
+            jobs.append((item, live, future))
+    finally:
+        executor.shutdown(wait=False)
+    for item in ready:
+        st.session_state.pop("editor_" + item.uid, None)
+        st.session_state.pop("ack_" + item.uid, None)
+        st.session_state.pop("save_error_" + item.uid, None)
+    st.session_state.pending_batch = (items, width, jobs)
+    watch_batch()
+
+
+def watch_batch():
+    items, width, jobs = st.session_state.pending_batch
+    overall = st.empty()
+    attached = set()
+    pending = list(jobs)
+    while pending:
+        for job in pending.copy():
+            item, live, future = job
+            if not future.running() and not future.done():
+                continue
+            if item.uid not in attached:
+                st.text(item.source.name)
+                live.attach(st.status(tr("Working…"), expanded=width == 1), st.empty())
+                attached.add(item.uid)
+            live.refresh()
+            if future.done():
+                try:
+                    future.result()
+                except Exception as exc:
+                    item.error = str(exc) or type(exc).__name__
+                live.finish_step(time.monotonic())
+                live.bar_slot.empty()
+                live.status.update(
+                    label=tr("Failed") if item.error else tr("Done"),
+                    state="error" if item.error else "complete",
+                    expanded=False,
+                )
+                pending.remove(job)
+        done = len(items) - len(pending)
+        overall.progress(
+            done / len(items),
+            text=f"{tr('Processed')} · {done}/{len(items)}    {tr('Concurrent files')} · {width}",
+        )
+        if pending:
+            time.sleep(0.3)
+    del st.session_state.pending_batch
+    st.session_state.active = next((r.uid for r in items if r.segments), items[0].uid)
+    st.rerun()

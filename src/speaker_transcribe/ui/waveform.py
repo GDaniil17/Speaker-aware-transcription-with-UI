@@ -64,3 +64,9 @@ def waveform(path: Path):
         return _extract(path, stat.st_mtime_ns, stat.st_size)
     except (OSError, RuntimeError):
         return []
+
+
+def discard_waveform(path: Path) -> None:
+    """Evict only this recording's peaks while the source metadata is available."""
+    stat = path.stat()
+    _extract.clear(path, stat.st_mtime_ns, stat.st_size)

@@ -10,8 +10,9 @@ from speaker_transcribe import pipeline, silence
 from speaker_transcribe.audio import wav_duration
 from speaker_transcribe.config import Settings
 from speaker_transcribe.ui import app
-from speaker_transcribe.ui.sidebar import Choices
+from speaker_transcribe.ui import run as ui_run
 from speaker_transcribe.ui.source import Source
+from speaker_transcribe.worker import WorkerPool
 
 
 def test_speech_regions_preserve_source_times_and_turns(tmp_path, monkeypatch):
@@ -44,33 +45,37 @@ def test_no_speech_skips_recognizer(monkeypatch):
     assert pipeline.run_pipeline(settings) == []
 
 
-def test_failed_upload_does_not_replace_another_result(monkeypatch):
+def test_failed_upload_does_not_replace_another_result(monkeypatch, tmp_path):
     from pathlib import Path
 
     items = []
     paths = []
 
-    def run(settings):
+    def run(settings, **kwargs):
         path = Path(settings.input_path)
         paths.append(path)
         if path.read_bytes() == b"bad":
-            return None
+            raise RuntimeError("bad input")
         return [pipeline.TranscriptSegment(1, 2, "A", "ok")]
 
-    monkeypatch.setattr(app, "run_with_progress", run)
-    choices = Choices("whisper", True, True, False, False, "")
+    monkeypatch.setenv("SPEAKER_LIBRARY", str(tmp_path))
+    monkeypatch.setattr(ui_run, "run_pipeline", run)
+    pool = WorkerPool()
     for data in (b"bad", b"yes"):
         upload = BytesIO(data)
         upload.name = "meeting.part.1.wav"
         upload.size = len(data)
         item = app.Recording(Source(uploaded=upload))
-        app._transcribe(item, choices)
+        item.save()
+        ui_run._execute(pool, item, Settings(input_path=item.source.path), ui_run._LiveStatus())
         items.append(item)
     first, second = items
     assert first.uid != second.uid and first.error and not second.error
     assert second.segments[0].text == "ok"
-    assert second.preview().payload == b"yes"
-    assert all(not path.exists() for path in paths)
+    assert Path(second.preview().payload).read_bytes() == b"yes"
+    assert len(set(paths)) == 2
+    assert all(path.exists() for path in paths)
+    pool.close()
 
 
 def test_library_reopens_edits_and_exports_duplicates(tmp_path, monkeypatch):
@@ -194,3 +199,65 @@ def test_split_rows_drive_search_stats_and_archive_after_reload(tmp_path, monkey
     with ZipFile(BytesIO(archive(items.values()))) as z:
         srt = z.read("demo.srt").decode()
         assert "00:00:01,500 --> 00:00:04,000" in srt and "[B] Reply" in srt
+
+
+def test_delete_removes_only_managed_data_and_its_cache(tmp_path, monkeypatch):
+    from speaker_transcribe.ui import media, waveform
+    from speaker_transcribe.ui.library import Recording, load_library, save_formats
+
+    monkeypatch.setenv("SPEAKER_LIBRARY", str(tmp_path / "library"))
+    monkeypatch.setattr(media, "STATIC_DIR", tmp_path)
+    save_formats(["srt"])
+    source = tmp_path / "same.wav"
+    source.write_bytes(b"fixture")
+    first, second = [Recording(Source(path=str(source))) for _ in range(2)]
+    for item in (first, second):
+        item.save()
+        item.edit({"name": "notes"})
+    key = media._preview_key(first.preview())
+    files = [tmp_path / f"preview_{key}.{ext}" for ext in ("mp3", "part.mp3", "audio.mp4", "wav")]
+    for path in files:
+        path.touch()
+    cleared = []
+    monkeypatch.setattr(waveform._extract, "clear", lambda *args: cleared.append(args))
+    first.delete()
+    assert not first.folder.exists() and not any(p.exists() for p in files)
+    assert source.read_bytes() == b"fixture"
+    assert (second.folder / "edits.json").exists()
+    assert (second.folder.parent / "formats.json").exists()
+    assert list(load_library()[0]) == [second.uid]
+    assert cleared[0][0].parent == first.folder
+
+
+def test_reprocessing_preserves_failed_result_and_replaces_success(tmp_path, monkeypatch):
+    from speaker_transcribe.ui.library import Recording, load_library
+
+    monkeypatch.setenv("SPEAKER_LIBRARY", str(tmp_path / "library"))
+    source = tmp_path / "test.wav"
+    source.write_bytes(b"fixture")
+    item = Recording(
+        Source(path=str(source)),
+        segments=[pipeline.TranscriptSegment(0, 2, "A", "old")],
+        model="old",
+    )
+    item.save()
+    item.edit({"changes": {"0": {"text": "corrected"}}})
+    pool = WorkerPool()
+    settings = Settings(input_path=item.source.path, whisper_model="tiny")
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("failed")
+
+    monkeypatch.setattr(ui_run, "run_pipeline", fail)
+    try:
+        ui_run._execute(pool, item, settings, ui_run._LiveStatus())
+        assert load_library()[0][item.uid].edited_segments()[0].text == "corrected"
+        monkeypatch.setattr(
+            ui_run, "run_pipeline", lambda *a, **kw: [pipeline.TranscriptSegment(0, 3, "B", "new")]
+        )
+        ui_run._execute(pool, item, settings, ui_run._LiveStatus())
+        restored = load_library()[0][item.uid]
+        assert restored.edited_segments()[0].text == "new"
+        assert not restored.error and not restored.draft and restored.model == "tiny"
+    finally:
+        pool.close()

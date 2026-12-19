@@ -94,6 +94,20 @@ class Recording:
             },
         )
 
+    def delete(self) -> None:
+        """Remove the managed copy and derived data, never the imported source."""
+        from speaker_transcribe.ui.waveform import discard_waveform
+
+        if not re.fullmatch("[a-f0-9]{32}", self.uid) or self.folder.is_symlink():
+            raise ValueError("Invalid recording directory")
+        if not self.folder.exists():
+            return
+        preview = self.preview()
+        if preview and preview.kind == "path" and Path(preview.payload).parent == self.folder:
+            discard_waveform(Path(preview.payload))
+            media.discard_previews(preview)
+        shutil.rmtree(self.folder)
+
     def edit(self, draft):
         _write(self.folder / "edits.json", draft)
         self.draft = draft
