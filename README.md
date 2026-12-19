@@ -24,7 +24,8 @@ JSON.
 - **Subtitles and data.** Export `.txt`, `.srt`, `.vtt` or `.json`, with or without
   speaker names.
 - **Five engines.** Whisper (99 languages), NVIDIA Parakeet, Qwen3-ASR, SenseVoice and
-  GigaAM v4 for Russian and English, plus v3 / v2 for Russian.
+  GigaAM v4 for Russian and English, Multilingual-v2 for 21 languages, plus v3 / v2 for
+  Russian.
 - **Uses your hardware.** Apple Silicon GPU via MLX, NVIDIA GPUs via CUDA, or the CPU.
 - **Long recordings.** Process a whole file, the first N seconds or a time range; a
   run that gets stuck is retried in smaller chunks automatically.
@@ -170,19 +171,66 @@ You only need the token once. After the first run the model is cached in
 2. **Choose the recording language**, or leave **Auto-detect** on.
 3. **Identify speakers** (full mode): optionally set the minimum and maximum number
    of people.
-4. **Add a recording**: upload a file (up to 4 GB) or type a path on this computer.
-   Audio and video both work: MP3, WAV, M4A, FLAC, OGG, AAC, MP4, MOV, MKV, WEBM, AVI.
-5. **Optional:** under **Audio range**, transcribe only the first N seconds or a time
-   range. That makes for a quick test of a long file.
-6. Click **Transcribe**. Each step shows its own timer.
-7. **Review and export**: click a timestamp to jump there, rename speakers, fix
-   lines, then download the format you need.
+4. **Add recordings** by selecting several audio or video files at once, or enter
+   local paths, one per line. Each recording is copied to disk when processing starts.
+5. Set **Audio range** if needed. The range and sidebar options apply to each file.
+6. Click **Transcribe**. Files run in order. A failure leaves the other results
+   available. Select the failed recording to retry with the current settings.
+7. Switch between **Recordings** to play, edit and export. Speaker names, line
+   assignments, text and export settings are separate for each recording.
+   By default, `meeting.v2.wav` exports as `meeting.v2.srt`, `.txt`, `.vtt` or
+   `.json`. Change **Export name** without renaming the original media.
+8. Wait for **Saved locally**. Media, transcripts, speaker names, colors,
+   assignments and export preferences reopen automatically after a restart.
+9. **Configure ZIP** opens the selection dialog by default. Search by original
+   filename, export name or edited text and press Enter to preselect matches.
+   Choose shared formats (initially TXT), or use **Select all** and **Clear selection**.
+   The library remembers the last shared selection, including an empty one.
+   Expand **Individual formats** to customize recordings. Changing shared formats
+   resets overrides.
+   Duplicate names are numbered. The ZIP excludes source media.
+
+Turn off **Settings → Customize ZIP** to download the whole library in all four
+formats (TXT, SRT, VTT and JSON) in one click, regardless of search.
+
+The library lives in `~/.speaker-transcribe/recordings` on the Streamlit host.
+Override with `SPEAKER_LIBRARY`. Docker Compose uses `./data/.speaker-transcribe`
+on the host. This single-user library is unencrypted and shared by everyone
+with access to this instance. Use a trusted environment. Removing a recording
+permanently deletes its library copy and edits, leaving the original intact.
+
+**Skip silence before transcription** is optional. In the full installation,
+choose Silero VAD or GigaAM VAD (first use downloads its weights). The detector
+skips pauses around 0.8 seconds or longer and keeps 0.2 seconds of context on
+each side. Original timestamps and a single pyannote speaker map are preserved.
+Quiet speech may be missed. Off keeps the engine's usual internal segmentation.
+Quick start shows only installed detectors. CLI: `--silence-filter gigaam`,
+`--silence-filter silero` or `--silence-filter off` (default).
 
 **Which model should I choose?** in the sidebar recommends engines for the hardware
 it detects, and lists every language each engine supports. The **EN/RU** switch next
 to *Settings* changes the interface language only, not the recording language.
 
 <br clear="right">
+
+### Editing and library
+
+Search within a recording, then replace one match or all matches. Place the caret
+inside a line to split it. Split times are estimated from the caret position.
+Merging retains the first speaker. Undo and redo apply to the current editor
+and reset when switching recordings. Sort by date, name or duration. Use the
+••• menu to rename or remove recordings. Older items may lack duration data.
+
+Studio opens by default. **Focus mode** hides the library and sidebar while
+editing. Select a preset before processing a batch. Interview sets exactly two
+speakers, Meeting sets 2–8, and Lecture disables diarization. Presets enable
+Silero VAD when available, falling back to GigaAM VAD. Quick start only shows
+compatible presets. Manual changes to VAD or speaker settings select Custom.
+
+FFmpeg computes waveform peaks in streaming blocks. Click the waveform to seek
+or use the arrow keys to move five seconds. Zoom with + and − around playback.
+The first open of a long recording may take time. For media above 950 MB the
+player uses an audio-only MP3 preview with the standard static server enabled.
 
 ## Engines and models
 
@@ -193,6 +241,7 @@ to *Settings* changes the interface language only, not the recording language.
 | **Qwen3-ASR** | `Qwen3-ASR-1.7B` + forced aligner | 30 | included |
 | **SenseVoice** | `SenseVoiceSmall` | Chinese, Cantonese, English, Japanese, Korean | included |
 | **GigaAM v4** (Sber) | `gigaam-v4-rnnt` (default), `gigaam-v4-ctc` | Russian, English | included (PyTorch) |
+| **GigaAM Multilingual-v2** (Sber) | `gigaam-multilingual-v2-rnnt` | 21 languages (CIS and European), auto-detected | included (PyTorch) |
 | **GigaAM v3** (Sber) | `gigaam-v3-e2e-rnnt`, `gigaam-v3-e2e-ctc`, `gigaam-v3-rnnt`, `gigaam-v3-ctc` | Russian | included |
 | **GigaAM v2** (Sber) | `gigaam-v2-rnnt`, `gigaam-v2-ctc` | Russian | included |
 
@@ -219,11 +268,17 @@ Notes:
   audio on an M-series Mac). Optional faster backends: `uv sync --inexact --extra
   parakeet-mlx` for the Apple Silicon GPU, or `--extra parakeet` (NVIDIA NeMo, several
   GB) for CUDA. The sidebar shows which one is in use.
-- **GigaAM**: choose **GigaAM version** (v4, v3 or v2), then the model.
+- **GigaAM**: choose **GigaAM version** (v4, Multilingual-v2, v3 or v2), then the model.
   v4 uses the official [GigaAM](https://github.com/salute-developers/GigaAM)
-  PyTorch backend on CPU or CUDA, with Russian/English recognition, punctuation,
+  PyTorch backend on CPU, CUDA or the Apple GPU, with Russian/English recognition, punctuation,
   capitals and word timestamps. `gigaam-v4-rnnt` is the default; CTC is also available.
   RNN-T downloads about 486 MB and CTC about 472 MB; streaming uses the same weights.
+  `gigaam-multilingual-v2-rnnt` (about 1.6 GB) runs on the same optimized v4 path and
+  recognizes 21 languages: Russian, English, Kazakh, Kyrgyz, Uzbek, Belarusian, French,
+  Spanish, Bashkir, Georgian, Armenian, Romanian, Turkmen, Azerbaijani, Tajik, German,
+  Italian, Dutch, Polish, Portuguese and Tatar. Pick one, or leave **Auto-detect**.
+  It is about 2.2× slower than v4 on CPU (59× vs 130× real time); see
+  [Multilingual-v2 measurements](docs/gigaam-multilingual-v2-performance.md).
   v2/v3 retain their int8 ONNX backend and Russian-only language selection.
   Official v4 checkpoints are downloaded separately into `$HF_HOME/gigaam`
   (normally `~/.cache/huggingface/gigaam`); override with `GIGAAM_CACHE_DIR`.
@@ -232,6 +287,10 @@ Notes:
   shared model and one PyTorch thread per piece. Use `--gigaam-workers 1` for serial
   execution or `--gigaam-workers N` to override (`0` = auto). Other CPUs default to
   serial execution; CUDA keeps its existing execution path.
+  On Apple Silicon, v4 and Multilingual-v2 use the Apple GPU (MPS, batches of eight
+  pieces, same text as the CPU) when diarization is off or on the CPU: Multilingual-v2
+  ASR is 1.7× faster there. When diarization uses the GPU, ASR stays on the CPU so the
+  two overlap. `--gigaam-device mps` or `cpu` overrides this (`auto` is the default).
   [Streaming API research (Russian)](docs/gigaam-v4-streaming.md) covers a separate
   prototype; the app transcribes uploaded files.
   [Offline performance measurements](docs/gigaam-v4-performance.md) include before/after
@@ -258,11 +317,30 @@ uv run transcribe --input meeting.mp4 --start 120 --duration 90 --formats txt js
 uv run transcribe --input lecture.m4a --language en --no-diarize --out-dir transcripts
 uv run transcribe --engine gigaam --input call.wav           # GigaAM v4 RNN-T (default)
 uv run transcribe --engine gigaam --model gigaam-v4-ctc --language en --input call.wav
+uv run transcribe --engine gigaam --model gigaam-multilingual-v2-rnnt --language kk --input call.wav
 uv run transcribe --engine gigaam --model gigaam-v2-rnnt --input call.wav
 uv run transcribe --list-models                             # engines, models, install hints
 ```
 
 `--help` lists every option, including decoder settings and stall recovery.
+
+## Google Colab (free GPU)
+
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/GDaniil17/Speaker-aware-transcription-with-UI/blob/main/notebooks/colab_gpu.ipynb)
+
+[`notebooks/colab_gpu.ipynb`](notebooks/colab_gpu.ipynb) runs the app on a Colab NVIDIA GPU:
+install, Hugging Face token from Colab secrets (`HF_TOKEN`), upload or Drive file,
+model and language choice, transcription with speakers, and a zip of TXT / SRT / VTT /
+JSON. An optional cell opens the full web interface through Colab's port proxy, and
+models can be cached in Google Drive between sessions.
+
+## HTTP API on a GPU server
+
+`transcribe-api` (install with `uv sync --extra api`) serves `POST /transcribe`: upload
+a recording, get the speaker-labelled transcript as JSON, TXT, SRT or VTT. It requires
+a bearer token (`API_TOKEN`), runs requests one at a time and keeps the model loaded
+between them. [Deploying it with Docker on a cloud NVIDIA T4](docs/deploy-gpu-api.md)
+uses `Dockerfile.api`.
 
 ## Docker
 
@@ -287,7 +365,7 @@ consistent across chunks.
 ## Privacy
 
 Everything runs locally. The app listens on `127.0.0.1` only (Docker excepted), and
-the temporary copy of an upload is deleted once it has been processed. pyannote's usage metrics are turned off
+the library retains each recording until you delete it. pyannote's usage metrics are turned off
 (`PYANNOTE_METRICS_ENABLED=false`), as are Streamlit's usage statistics. The network
 is used only to download the launcher tools, Python packages and models.
 

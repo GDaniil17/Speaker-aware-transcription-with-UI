@@ -12,7 +12,8 @@ import streamlit.components.v1 as components
 
 from speaker_transcribe.transcript import TranscriptSegment
 from speaker_transcribe.ui.i18n import tr
-from speaker_transcribe.ui.media import current_media, mp3_fallback_url, player_src
+from speaker_transcribe.ui.media import audio_fallback_urls, player_src
+from speaker_transcribe.ui.waveform import waveform
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 
@@ -36,18 +37,29 @@ def _asset(name: str) -> str:
 def _labels() -> dict[str, str]:
     """Interface text used inside the component, in the current language."""
     return {
+        "find": tr("Find in recording"),
+        "replace": tr("Replace"),
+        "newText": tr("Replace with"),
+        "all": tr("Replace all"),
+        "undo": tr("Undo"),
+        "redo": tr("Redo"),
+        "split": tr("Split at cursor"),
+        "merge": tr("Merge with next"),
+        "hint": tr("Split time is approximate."),
+        "confirm": tr("Different speakers. Keep the first speaker?"),
         "speakers": tr("Speakers:"),
         "addSpeaker": tr("Add speaker"),
         "speaker": tr("Speaker"),
         "newSpeaker": tr("New speaker…"),
         "newSpeakerPrompt": tr("New speaker name for this line:"),
+        "saving": tr("Saving…"),
+        "saved": tr("Saved locally"),
+        "storageError": tr("Cannot save edits. Download before switching files."),
         "jumpTo": tr("Jump to"),
-        "fallbackPreparing": tr(
-            "This browser can't play this video format. Preparing an MP3 preview of the audio…"
-        ),
-        "fallbackPlaying": tr(
-            "This browser can't play this video format, so an MP3 of its audio plays instead."
-        ),
+        "fallbackPreparing": tr("Preparing audio preview…"),
+        "fallbackPlaying": tr("Audio only · Video format unsupported in this browser."),
+        "fallbackFailed": tr("Audio preview unavailable."),
+        "retry": tr("Retry"),
     }
 
 
@@ -56,12 +68,17 @@ def player_html(
     is_video: bool,
     segments: list[TranscriptSegment],
     fallback: str | None = None,
+    uid: str = "",
+    filename: str = "transcript",
+    draft: dict | None = None,
+    peaks: list[int] | None = None,
+    quick: str | None = None,
 ) -> str:
     """Self-contained HTML: media player + an editable, clickable transcript.
 
     `src` is a `data:` URI (inlined) or an `app/static/...` URL; `fallback` is an
     MP3 URL the player switches to if the browser can't decode the video.
-    Editing and exporting are fully client-side, so tweaks never trigger a rerun.
+    The bridge sends edits to the local app and acknowledges durable writes.
     """
     seg_data = [
         {
@@ -83,6 +100,8 @@ def player_html(
         tag = "video" if is_video else "audio"
         extra = "max-height:55vh;background:#000;" if is_video else ""
         alt = f' data-fallback="{fallback}"' if fallback else ""
+        if quick:
+            alt += f' data-quick="{quick}"'
         media_el = (
             f'<{tag} id="player" src="{src}" controls preload="metadata" '
             f'style="width:100%;border-radius:8px;{extra}"{alt}></{tag}>'
@@ -94,7 +113,9 @@ def player_html(
     def as_js(value: object) -> str:
         return json.dumps(value, ensure_ascii=False).replace("</", "<\\/")
 
+    file_info = {"id": uid, "name": filename, "draft": draft, "peaks": peaks}
     data_js = (
+        f"const FILE = {as_js(file_info)};\n"
         f"const SEGS = {as_js(seg_data)};\n"
         f"const SPEAKERS = {as_js(speakers)};\n"
         f"const PALETTE = {as_js(SPEAKER_PALETTE)};\n"
@@ -107,33 +128,69 @@ def player_html(
         + "</style></head><body>"
         + stage
         + '<div id="speakers"></div><div id="transcript"></div>'
+        + f'<label id="filename">{html.escape(tr("Export name"))}'
+        + '<input id="name" maxlength="160" /></label>'
         + '<div id="exports">'
         + f'<label title="{include_title}">'
         + f'<input type="checkbox" id="ex_spk" checked> {html.escape(tr("Speaker labels"))}</label>'
         + '<button id="ex_txt">⬇ .txt</button><button id="ex_srt">⬇ .srt</button>'
         + '<button id="ex_vtt">⬇ .vtt</button><button id="ex_json">⬇ .json</button>'
-        + "</div><script>"
+        + f'</div><small id="draft">{html.escape(tr("Saved locally"))}'
+        + "</small><script>"
         + data_js
         + _asset("player.js")
+        + _asset("editor.js")
+        + _asset("wave.js")
         + "</script></body></html>"
     )
 
 
-def render_transcript(segments: list[TranscriptSegment]) -> None:
-    """The transcript section: player (when the media can be shown) and editor."""
-    st.subheader(tr("Transcript"))
+_editor = components.declare_component("recording_editor", path=str(ASSETS / "bridge"))
 
-    media = current_media()
+
+def render_transcript(item):
+    key = "editor_" + item.uid
+
+    def save():
+        value = st.session_state[key]
+        if value.get("reload"):
+            return
+        st.session_state["ack_" + item.uid] = True
+        try:
+            item.edit(value)
+            st.session_state.pop("save_error_" + item.uid, None)
+        except OSError as exc:
+            st.session_state["save_error_" + item.uid] = str(exc)
+
+    ack = st.session_state.pop("ack_" + item.uid, False)
+    media = None if ack else item.preview()
     src = player_src(media) if media else None
-    if media and src:
-        st.caption(tr("Click a timestamp to play from there. Edit speakers and lines below."))
-        fallback = mp3_fallback_url(media) if media.is_video else None
-        components.html(
-            player_html(src, media.is_video, segments, fallback),
-            height=900 if media.is_video else 620,
-            scrolling=True,
+    video = bool(media and src and media.is_video and not src.endswith(".mp3"))
+    quick, fallback = audio_fallback_urls(media) if video else (None, None)
+    error = st.session_state.get("save_error_" + item.uid)
+    if error:
+        st.error(error)
+    page = (
+        None
+        if ack
+        else player_html(
+            src,
+            video,
+            item.segments,
+            fallback,
+            item.uid,
+            Path(item.source.name).stem,
+            item.draft,
+            waveform(Path(media.payload)) if src and media.kind == "path" else None,
+            quick,
         )
-        return
-
-    st.caption(tr("Edit speakers and lines below, then download your transcript."))
-    components.html(player_html(None, False, segments), height=620, scrolling=True)
+    )
+    _editor(
+        key=key,
+        on_change=save,
+        identity=item.uid + tr("Speaker"),
+        page=page,
+        rev=item.draft.get("rev"),
+        failed=bool(error),
+        height=1150 if video else 870,
+    )

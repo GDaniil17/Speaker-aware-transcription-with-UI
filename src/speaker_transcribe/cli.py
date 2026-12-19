@@ -10,9 +10,11 @@ import argparse
 import sys
 from pathlib import Path
 
+from speaker_transcribe import gigaam_v4
 from speaker_transcribe.catalog import (
     DEFAULT_WHISPER_MODEL,
     ENGINES,
+    GIGAAM_VERSIONS,
     gigaam_languages,
     gigaam_version,
 )
@@ -26,7 +28,7 @@ from speaker_transcribe.config import Settings
 from speaker_transcribe.engine_install import engine_install_hint
 from speaker_transcribe.export import EXPORTERS, export
 from speaker_transcribe.pipeline import run_pipeline
-from speaker_transcribe.runtime import describe_runtime, engine_available
+from speaker_transcribe.runtime import describe_runtime, engine_available, gigaam_device
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -47,7 +49,8 @@ def build_parser() -> argparse.ArgumentParser:
         default="whisper",
         choices=list(ENGINES),
         help="ASR engine. whisper (default), parakeet (NVIDIA, 25 EU langs), "
-        "qwen3-asr (Qwen3-ASR-1.7B, 30 langs), sensevoice, gigaam (v4: ru/en, v3/v2: ru). "
+        "qwen3-asr (Qwen3-ASR-1.7B, 30 langs), sensevoice, "
+        "gigaam (v4: ru/en, Multilingual-v2: 21 langs, v3/v2: ru). "
         "Some engines need an extra install — see --list-models.",
     )
     p.add_argument(
@@ -73,6 +76,20 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Transcription only, no speaker labels (no pyannote, no HF token).",
     )
+    p.add_argument(
+        "--silence-filter",
+        choices=("off", "silero", "gigaam"),
+        default="off",
+        help="Skip silent regions before recognition, preserving the original timeline.",
+    )
+    p.add_argument(
+        "--channels",
+        choices=["mix", "split", "auto"],
+        default="mix",
+        help="Two-channel calls: mix = mono plus speaker identification (default); "
+        "split = each channel is one speaker, no diarization; auto = split only when "
+        "the channels hold different speakers.",
+    )
     p.add_argument("--min-speakers", type=int, default=2)
     p.add_argument("--max-speakers", type=int, default=5)
     p.add_argument(
@@ -96,7 +113,22 @@ def build_parser() -> argparse.ArgumentParser:
         "--gigaam-workers",
         type=int,
         default=0,
-        help="GigaAM v4 CPU workers: 0 = auto (up to eight on Apple Silicon), 1 = serial.",
+        help="GigaAM v4 / Multilingual-v2 CPU workers: "
+        "0 = auto (up to eight on Apple Silicon), 1 = serial.",
+    )
+    p.add_argument(
+        "--gigaam-batch",
+        type=int,
+        default=0,
+        help="GigaAM v4 / Multilingual-v2 speech pieces per GPU call: 0 = auto "
+        "(8 on Apple GPUs, 1 on CUDA), N = batches of N.",
+    )
+    p.add_argument(
+        "--gigaam-device",
+        choices=["auto", "cpu", "mps"],
+        default="auto",
+        help="GigaAM v4 / Multilingual-v2 device on Apple Silicon. auto = Apple GPU "
+        "unless diarization runs on it, then CPU; mps forces the GPU (same text).",
     )
     p.add_argument(
         "--parallel-diarization",
@@ -170,7 +202,7 @@ def main(argv: list[str] | None = None) -> int:
         print("Error: --input is required (or use --list-models).", file=sys.stderr)
         return 2
 
-    if args.cpu_threads < 0 or args.gigaam_workers < 0:
+    if args.cpu_threads < 0 or args.gigaam_workers < 0 or args.gigaam_batch < 0:
         print("Error: thread and worker counts must be nonnegative.", file=sys.stderr)
         return 2
 
@@ -216,12 +248,16 @@ def main(argv: list[str] | None = None) -> int:
         whisper_model=model,
         language=language,
         diarize=not args.no_diarize,
+        channels=args.channels,
+        silence_filter=args.silence_filter,
         min_speakers=args.min_speakers,
         max_speakers=args.max_speakers,
         backend=args.backend,
         beam_size=None if args.beam_size == "auto" else int(args.beam_size),
         cpu_threads=args.cpu_threads,
         gigaam_workers=args.gigaam_workers,
+        gigaam_device=args.gigaam_device,
+        gigaam_batch=args.gigaam_batch,
         parallel_diarization=args.parallel_diarization,
         stall_timeout=args.stall_timeout,
         chunk_fallback=not args.no_chunk_fallback,
@@ -232,8 +268,8 @@ def main(argv: list[str] | None = None) -> int:
     runtime = describe_runtime(settings.backend, settings.device, settings.compute_type)
     if args.engine == "gigaam":
         runtime = (
-            f"GigaAM v4 · PyTorch ({settings.device})"
-            if gigaam_version(model) == "v4"
+            f"{GIGAAM_VERSIONS[gigaam_version(model)]} · PyTorch ({gigaam_device(settings)})"
+            if model in gigaam_v4.MODEL_FILES
             else "GigaAM · ONNX (CPU)"
         )
     print(

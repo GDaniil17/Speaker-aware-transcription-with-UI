@@ -57,6 +57,7 @@ def main():
                 diarize=False,
                 cpu_threads=count if args.engine == "whisper" else 0,
                 gigaam_workers=count if args.engine == "gigaam" else 0,
+                gigaam_device="cpu",  # this script measures CPU scheduling
             )
             list(run(warmup, settings, [], {}, None))
             events = []

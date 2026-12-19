@@ -1,4 +1,9 @@
-"""Official GigaAM v4 checkpoints, cached separately from the older ONNX models."""
+"""Official GigaAM PyTorch checkpoints (v4 and Multilingual-v2).
+
+Both generations share the same SDK, dual-head layout and download location, so
+they share the optimized v4 path in `engines.gigaam`. They are cached separately
+from the older ONNX models.
+"""
 
 from __future__ import annotations
 
@@ -19,7 +24,17 @@ MODEL_FILES = {
         "v4_rnnt_e2e_tokenizer.model",
     ],
     "gigaam-v4-ctc": ["v4_ctc.ckpt"],
+    "gigaam-multilingual-v2-rnnt": [
+        "multilingual_v2_rnnt.ckpt",
+        "multilingual_v2_rnnt_raw_tokenizer.model",
+        "multilingual_v2_rnnt_e2e_tokenizer.model",
+    ],
 }
+
+
+def sdk_name(model: str) -> str:
+    """The pinned SDK's name: gigaam-multilingual-v2-rnnt -> multilingual_v2_rnnt."""
+    return model.removeprefix("gigaam-").replace("-", "_")
 
 
 def cache_dir() -> Path:

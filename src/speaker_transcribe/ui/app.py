@@ -1,86 +1,368 @@
-"""The Streamlit page. Streamlit reruns `main` top to bottom on every interaction."""
+"""Streamlit recording queue and transcript workspace."""
 
 from __future__ import annotations
 
 import os
+import re
+import shutil
 import tempfile
+from datetime import datetime
 from pathlib import Path
 
 import streamlit as st
 
 from speaker_transcribe.ui import media
-from speaker_transcribe.ui.i18n import remember_locale, tr
+from speaker_transcribe.ui.formatting import format_duration, format_size
+from speaker_transcribe.ui.i18n import locale_key, remember_locale, tr
+from speaker_transcribe.ui.library import (
+    FORMATS,
+    Recording,
+    archive,
+    load_formats,
+    load_library,
+    save_formats,
+    search_library,
+)
 from speaker_transcribe.ui.player import render_transcript
 from speaker_transcribe.ui.run import run_with_progress, show_last_run, show_token_needed
 from speaker_transcribe.ui.sidebar import Choices, render_sidebar
-from speaker_transcribe.ui.source import Source, render_source
+from speaker_transcribe.ui.source import render_source
 
-# Set by the quick-start launchers: Whisper only, no speaker identification.
 BASIC_MODE_ENV = "SPEAKER_TRANSCRIBE_BASIC"
 
 
 def main(app_dir: Path) -> None:
-    """Draw the page. `app_dir` holds the entry script and the served `static/`."""
     basic_mode = os.environ.get(BASIC_MODE_ENV) == "1"
     st.set_page_config(page_title="Speaker Transcribe", page_icon="🎙️", layout="wide")
     media.set_static_dir(app_dir / "static")
     media.clear_static_previews_once()
-
-    st.title("🎙️ " + tr("Speaker-aware transcription"))
-    st.caption(tr("Transcribe locally and identify speakers. Your files stay on this machine."))
-    if basic_mode:
-        st.info(tr("Upload a file, then start transcription. Download the model first."))
-
+    st.html("""<style>
+    .stMainBlockContainer {padding-top:4.5rem;padding-bottom:1rem}
+    .stMain h1 {font-size:clamp(1.45rem,2.2vw,2.2rem)}
+    .st-key-library button {justify-content:flex-start;text-align:left;overflow-wrap:anywhere}
+    .st-key-library button[kind="primary"] {background:#5277ee1a;border-color:#6489ef;
+        color:inherit;box-shadow:inset 3px 0 #6489ef}
+    .st-key-library button p {text-align:left}
+    </style>""")
+    if "recordings" not in st.session_state:
+        st.session_state.recordings, st.session_state.read_errors = load_library()
+    library = st.session_state.recordings
+    brand, focus = st.columns([4, 1], vertical_alignment="center")
+    brand.title("◉  Speaker Transcribe   ·   Studio")
+    if library and focus.toggle(tr("Focus mode"), key="studio_focus"):
+        st.html("""<style>
+        [data-testid="stSidebar"],[data-testid="stSidebarCollapsedControl"],
+        .stMain [data-testid="stColumn"]:has(.st-key-library),
+        .stMain .st-key-uploadBox {display:none!important}
+        .stMain [data-testid="stHorizontalBlock"]:has(.st-key-library)
+          > [data-testid="stColumn"]:last-child {width:100%!important;flex:1}
+        .stMainBlockContainer {max-width:1220px}
+        </style>""")
     choices = render_sidebar(basic_mode)
-    source = render_source()
-
-    run = st.button(
-        f"▶ {tr('Transcribe')}",
-        type="primary",
-        use_container_width=True,
-        disabled=not source.ready or not choices.can_run,
-    )
-    if source.ready and choices.engine_ok and not choices.model_ready:
-        st.caption(tr("Download the selected model in Settings to start processing."))
-
-    if not run:
-        show_last_run()
-    elif choices.needs_token:
-        show_token_needed()
-    else:
-        _transcribe(source, choices)
-
-    if st.session_state.get("segments"):
-        render_transcript(st.session_state.segments)
-
+    for message in st.session_state.read_errors:
+        st.warning(message)
+    with st.container(key="uploadBox"), st.expander(tr("Add recordings"), expanded=not library):
+        sources = render_source()
+        if sources:
+            st.caption(
+                tr("Files in queue")
+                + f" · {len(sources)}  —  "
+                + tr("One settings preset for all files.")
+            )
+        run = st.button(
+            f"▶ {tr('Transcribe')}" + (f" · {len(sources)}" if len(sources) > 1 else ""),
+            type="primary",
+            use_container_width=True,
+            disabled=not sources or not choices.can_run,
+        )
+        if sources and choices.engine_ok and not choices.model_ready:
+            st.caption(tr("Download the selected model in Settings to start processing."))
     remember_locale()
+    if run and choices.needs_token:
+        show_token_needed()
+    elif run:
+        batch = [Recording(source) for source in sources]
+        for index, item in enumerate(batch, 1):
+            st.text(f"{index} / {len(batch)}   ·   {item.source.name}")
+            _process(item, choices)
+            library[item.uid] = item
+        st.session_state.batch_number = st.session_state.get("batch_number", 0) + 1
+        st.session_state.active = next((r.uid for r in batch if r.segments), batch[0].uid)
+        st.rerun()
+    if library:
+        _workspace(library, choices)
 
 
-def _transcribe(source: Source, choices: Choices) -> None:
-    """Run the pipeline on the chosen recording and keep the result in the session."""
-    cleanup: Path | None = None
-    if source.uploaded is not None:
-        upload = source.uploaded
-        suffix = Path(upload.name).suffix or ".bin"
-        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-            tmp.write(upload.getbuffer())
-        input_path = tmp.name
-        cleanup = Path(tmp.name)
-    else:
-        input_path = source.path
+def _display_name(item: Recording) -> str:
+    # Streamlit headings and button labels interpret Markdown in filenames.
+    return re.sub(r"([\\`*_{}\[\]()<>#!|~])", r"\\\1", (item.title or item.source.name))
+
+
+def _download(items, selection=None):
+    def build():
+        return archive(items, selection)
+
+    st.download_button(
+        tr("Download ZIP") if selection is not None else tr("Download all · ZIP"),
+        build if tuple(map(int, st.__version__.split(".")[:2])) >= (1, 58) else build(),
+        "transcripts.zip",
+        "application/zip",
+        use_container_width=True,
+        on_click="ignore",
+    )
+
+
+def _apply_formats(selected):
+    for uid in selected:
+        st.session_state["formats_" + uid] = list(st.session_state.zip_formats)
+
+
+def _set_common(selected, action):
+    state = st.session_state
+    if action == "all":
+        state.zip_formats = FORMATS.copy()
+    elif action == "clear":
+        state.zip_formats = []
+    _apply_formats(selected)
     try:
-        segments = run_with_progress(choices.settings_for(input_path))
-    finally:
-        if cleanup is not None:
-            cleanup.unlink(missing_ok=True)
+        save_formats(state.zip_formats)
+        state.pop("formats_error", None)
+    except OSError as exc:
+        state.formats_error = str(exc)
 
-    if segments is None:
-        st.session_state.pop("segments", None)
+
+def _common_formats(selected):
+    state = st.session_state
+    if "zip_formats" not in state:
+        state.zip_formats = load_formats()
+    common = state.zip_formats
+    st.markdown("**" + tr("Shared formats") + "**")
+    st.pills(
+        tr("Shared formats"),
+        FORMATS,
+        selection_mode="multi",
+        format_func=str.upper,
+        label_visibility="collapsed",
+        key="zip_formats",
+        on_change=_set_common,
+        args=(selected, "pills"),
+    )
+    with st.container(horizontal=True):
+        st.button(tr("Select all"), type="tertiary", on_click=_set_common, args=(selected, "all"))
+        st.button(
+            tr("Clear selection"), type="tertiary", on_click=_set_common, args=(selected, "clear")
+        )
+    if "formats_error" in state:
+        st.warning(state.formats_error)
+    return common
+
+
+def _choose_archive(library, hits):
+    ready = {uid: item for uid, item in library.items() if item.segments}
+    labels = {}
+    for i, (uid, item) in enumerate(ready.items(), 1):
+        name = item.source.name
+        alias = item.draft.get("name", "").strip()
+        if alias and alias != Path(name).stem:
+            name += " → " + alias
+        labels[uid] = f"{i:02} · {name}"
+    defaults = [uid for uid in hits if uid in ready]
+    with st.expander(tr("Include recordings"), expanded=len(defaults) <= 5):
+        selected = st.multiselect(
+            tr("Include recordings"),
+            list(ready),
+            default=defaults,
+            format_func=labels.get,
+            key="zip_files",
+            label_visibility="collapsed",
+        )
+    if not selected:
+        st.caption(tr("Select at least one recording."))
         return
-    st.session_state.segments = segments
-    if source.uploaded is not None:
-        media.remember_media("bytes", bytes(source.uploaded.getbuffer()), source.uploaded.name)
-    else:
-        media.remember_media("path", input_path, Path(input_path).name)
-    if not segments:
-        st.warning(tr("No speech detected in the selected fragment."))
+    common = _common_formats(selected)
+    st.caption(tr("Changing the shared formats resets individual choices."))
+    with st.expander(tr("Individual formats")):
+        if any(
+            set(st.session_state.get("formats_" + uid, common)) != set(common) for uid in selected
+        ):
+            st.button(tr("Reset individual choices"), on_click=_apply_formats, args=(selected,))
+        selection = {}
+        with st.container(height=330 if len(selected) > 4 else "content"):
+            for uid in selected:
+                selection[uid] = st.pills(
+                    labels[uid],
+                    FORMATS,
+                    selection_mode="multi",
+                    format_func=str.upper,
+                    default=None if "formats_" + uid in st.session_state else common,
+                    key="formats_" + uid,
+                )
+    if not all(selection.values()):
+        st.warning(tr("Choose a format for each recording."))
+        return
+    st.caption(
+        f"{tr('Recordings')} · {len(selected)}   /   "
+        f"{tr('Files in ZIP')} · {sum(map(len, selection.values()))}"
+    )
+    _download([ready[uid] for uid in selected], selection)
+
+
+def _workspace(library: dict[str, Recording], choices: Choices) -> None:
+    active = st.session_state.get("active")
+    if active not in library:
+        active = next(iter(library))
+    left, right = st.columns([1, 3], gap="medium")
+    left.subheader(f"{tr('Recordings')} · {len(library)}")
+    modes = ["Newest first", "By name", "Longest first"]
+    order = left.selectbox(
+        tr("Sort"),
+        modes,
+        format_func=tr,
+        label_visibility="collapsed",
+        key=locale_key("library_sort", modes),
+    )
+
+    def sort_key(r):
+        if order == modes[1]:
+            return (r.title or r.source.name).casefold()
+        return -r.duration if order == modes[2] else -r.created
+
+    library = {r.uid: r for r in sorted(library.values(), key=sort_key)}
+    if not st.session_state.get("active"):
+        active = next(iter(library))
+    with left.container(key="library"):
+        query = st.text_input(
+            tr("Search recordings"),
+            placeholder=tr("Name or transcript"),
+            label_visibility="collapsed",
+            key="library_query",
+        )
+        hits = search_library(library, query)
+        if query.strip():
+            st.caption(f"{tr('Matches')} · {len(hits)} / {len(library)}")
+        if any(r.segments for r in library.values()):
+            if st.session_state.get("custom_zip"):
+                if st.button(tr("Configure ZIP"), use_container_width=True):
+                    st.dialog(tr("Archive settings"))(_choose_archive)(library, hits)
+            else:
+                _download(list(library.values()))
+        # Editing the matched phrase must not unmount the editor mid-keystroke.
+        editing = st.session_state.get("ack_" + active, False)
+        if not hits:
+            st.info(tr("No matches. Try another query."))
+            if not editing:
+                return
+        if active not in hits and not editing:
+            active = st.session_state.active = next(iter(hits))
+        day = None
+        with st.container(height=480 if len(hits) > 5 else "content"):
+            for uid, item in library.items():
+                if uid not in hits:
+                    continue
+                date = datetime.fromtimestamp(item.created).date()
+                if order == modes[0] and date != day:
+                    day = date
+                    st.caption(
+                        tr("Today") if day == datetime.now().date() else day.strftime("%d.%m.%Y")
+                    )
+                if st.button(
+                    _display_name(item),
+                    key=uid,
+                    type="primary" if active == uid else "secondary",
+                    use_container_width=True,
+                ):
+                    st.session_state.active = uid
+                    st.rerun()
+                status = tr("Failed") if item.error else tr("No speech")
+                if item.segments:
+                    count, lines = item.summary()
+                    length = format_duration(item.duration) if item.duration else "—"
+                    status = f"{length} · {tr('Speakers:')} {count} · {tr('Lines')} {lines}"
+                st.caption(status)
+                if hits[uid]:
+                    st.text(hits[uid])
+        total = sum(r.media_size for r in library.values())
+        st.caption(tr("Media on disk") + " · " + format_size(total))
+        with st.popover(tr("Clear history"), use_container_width=True):
+            st.write(tr("Delete all recordings, transcripts and edits permanently?"))
+            if st.button(tr("Delete all"), type="primary", key="clear_history"):
+                for r in library.values():
+                    if r.folder.exists():
+                        shutil.rmtree(r.folder, ignore_errors=True)
+                st.session_state.recordings.clear()
+                st.session_state.active = None
+                st.rerun()
+    item = library[active]
+    with right:
+        heading, menu = st.columns([6, 1])
+        heading.subheader(_display_name(item), anchor=False)
+        with menu.popover("•••"):
+            st.text(item.source.name)
+            title = st.text_input(
+                tr("Recording title"), item.title or item.source.name, key="title_" + active
+            )
+            if st.button(tr("Rename"), disabled=not title.strip()):
+                item.title = title.strip()
+                item.save()
+                st.session_state.active = active
+                st.rerun()
+            if st.checkbox(tr("Remove recording"), key="delete_" + active):
+                st.write(tr("Delete the local copy, transcript and edits permanently?"))
+                if st.button(tr("Remove"), key=f"remove_{active}"):
+                    if item.folder.exists():
+                        shutil.rmtree(item.folder)
+                    del library[active]
+                    st.session_state.recordings.pop(active, None)
+
+                    st.session_state.active = next(iter(library), None)
+                    st.rerun()
+        details = [item.model]
+        if item.detector != "off":
+            details.append({"gigaam": "GigaAM VAD", "silero": "Silero VAD"}[item.detector])
+        st.caption("  ·  ".join(details))
+        if item.error:
+            st.error(item.error)
+            if st.button(tr("Retry"), disabled=not choices.can_run):
+                if choices.needs_token:
+                    show_token_needed()
+                else:
+                    _process(item, choices)
+                    st.rerun()
+        elif item.segments:
+            render_transcript(item)
+        else:
+            st.warning(tr("No speech detected in the selected fragment."))
+        show_last_run(item.timeline)
+
+
+def _transcribe(item: Recording, choices: Choices) -> None:
+    """Isolate failures and keep each temporary input only for its own run."""
+    item.error = ""
+    try:
+        with tempfile.TemporaryDirectory(prefix="recording_") as folder:
+            source = item.source
+            path = source.path
+            if source.uploaded is not None:
+                target = Path(folder) / ("input" + Path(source.name).suffix)
+                target.write_bytes(source.uploaded.getbuffer())
+                path = str(target)
+            settings = choices.settings_for(path)
+            item.model = settings.whisper_model
+            item.detector = settings.silence_filter
+            item.segments = run_with_progress(settings)
+            item.timeline = st.session_state.pop("run_timeline", None)
+            if item.segments is None:
+                item.error = st.session_state.pop("run_error", tr("Failed"))
+    except OSError as exc:
+        item.error = str(exc)
+
+
+def _process(item, choices):
+    try:
+        if not (item.folder / "result.json").exists():
+            item.error = tr("Processing interrupted")
+            item.save()
+        _transcribe(item, choices)
+        item.save()
+    except (OSError, ValueError) as exc:
+        item.error = f"{tr('Could not save recording')} · {exc}"

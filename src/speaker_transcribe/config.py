@@ -43,12 +43,16 @@ class Settings:
     language: str | None = None  # None = auto-detect
 
     diarize: bool = True
+    # Two-channel calls: "mix" (mono + diarization), "split" (one speaker per
+    # channel), "auto" (split only when the channels hold different speakers).
+    channels: str = "mix"
     min_speakers: int = 2
     max_speakers: int = 5
 
     backend: str = "auto"
     beam_size: int | None = None
     vad_filter: bool = True
+    silence_filter: str = "off"  # optional pre-ASR detector: silero or gigaam
     temperature: float | tuple[float, ...] = (0.0, 0.2, 0.4, 0.6, 0.8, 1.0)
     condition_on_previous_text: bool = True
     initial_prompt: str | None = None
@@ -62,6 +66,12 @@ class Settings:
     chunk_length: int = 30
     cpu_threads: int = 0  # Whisper: 0 = up to eight performance/physical cores
     gigaam_workers: int = 0  # 0 = up to eight on Apple CPUs, one elsewhere
+    # GigaAM v4 / Multilingual-v2 device: "auto" (Apple GPU unless diarization
+    # uses it), "cpu" or "mps". CUDA follows `device`; see runtime.gigaam_device.
+    gigaam_device: str = "auto"
+    # Speech pieces per GPU encoder call: 0 = measured default (8 on Apple GPUs,
+    # 1 = one at a time on CUDA), N = batches of N on any GPU. The CPU ignores it.
+    gigaam_batch: int = 0
     # Diarize while transcribing, attributing speakers once both finish: "auto"
     # (when diarization uses MPS/CUDA and ASR the CPU), "on" or "off".
     parallel_diarization: str = "auto"
@@ -82,8 +92,12 @@ class Settings:
     hf_token: str | None = field(default_factory=get_hf_token)
 
     def __post_init__(self) -> None:
-        if self.cpu_threads < 0 or self.gigaam_workers < 0:
-            raise ValueError("CPU thread and GigaAM worker counts must be nonnegative")
+        if self.cpu_threads < 0 or self.gigaam_workers < 0 or self.gigaam_batch < 0:
+            raise ValueError("CPU thread and GigaAM worker and batch counts must be nonnegative")
+        if self.channels not in ("mix", "split", "auto"):
+            raise ValueError("channels must be 'mix', 'split' or 'auto'")
+        if self.gigaam_device not in ("auto", "cpu", "mps"):
+            raise ValueError("gigaam_device must be 'auto', 'cpu' or 'mps'")
         if self.parallel_diarization not in ("auto", "on", "off"):
             raise ValueError("parallel_diarization must be 'auto', 'on' or 'off'")
         if not self.device or not self.compute_type:

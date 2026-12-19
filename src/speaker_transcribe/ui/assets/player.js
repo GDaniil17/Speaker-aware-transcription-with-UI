@@ -1,38 +1,99 @@
 // Media player + editable transcript, rendered inside a Streamlit component.
-// Globals injected before this script: SEGS, SPEAKERS, PALETTE, LABELS.
+// Globals injected before this script: FILE, SEGS, SPEAKERS, PALETTE, LABELS.
 // Editing and exporting happen in the browser, so they never rerun the app.
 const player = document.getElementById('player');
-// Video the browser can't decode (e.g. HEVC): switch to the MP3 copy the
-// server encodes in the background, waiting for it if it isn't ready yet.
-// Same element, so timestamp seeking keeps working.
+// Keep the same media element so the waveform and transcript retain their listeners.
 function audioFallback() {
-  const alt = player && player.dataset.fallback;
+  const alt = player.dataset.fallback;
   if (!alt || player.dataset.fellBack) return;
   player.dataset.fellBack = '1';
+  player.hidden = true;
   player.style.height = '54px';
   player.style.background = 'transparent';
   const note = document.createElement('div');
-  note.style.cssText = 'opacity:.7;font-size:.85rem;margin:6px 0;';
-  note.textContent = LABELS.fallbackPreparing;
+  note.style.cssText = 'opacity:.8;font-size:.85rem;margin:6px 0;';
   player.after(note);
-  const swap = () => fetch(alt, {method: 'HEAD', cache: 'no-store'}).then((r) => {
-    // A missing static file comes back as the app's HTML page, not a 404.
-    if (r.ok && (r.headers.get('content-type') || '').startsWith('audio/')) {
-      player.src = alt;
+  let attempts = 0;
+  let timer;
+  function failed() {
+    clearTimeout(timer);
+    player.hidden = true;
+    note.textContent = LABELS.fallbackFailed + ' ';
+    const retry = document.createElement('button');
+    retry.textContent = LABELS.retry;
+    retry.onclick = () => { attempts = 0; poll(); };
+    note.append(retry);
+  }
+  function load(url, onFailure) {
+    player.onloadedmetadata = () => {
+      player.hidden = false;
       note.textContent = LABELS.fallbackPlaying;
-    } else {
-      setTimeout(swap, 2000);
-    }
-  }).catch(() => setTimeout(swap, 2000));
-  swap();
+    };
+    player.onerror = onFailure;
+    player.src = url;
+    player.load();
+  }
+  async function poll() {
+    player.onerror = null;
+    player.hidden = true;
+    note.textContent = LABELS.fallbackPreparing;
+    try {
+      const result = await fetch(alt, {method:'HEAD', cache:'no-store', signal:AbortSignal.timeout(6000)});
+      if (result.ok && (result.headers.get('content-type') || '').startsWith('audio/')) {
+        load(alt, failed);
+        return;
+      }
+    } catch { /* The encoder publishes the complete file atomically. */ }
+    if (++attempts >= 90) failed();
+    else timer = setTimeout(poll, 2000);
+  }
+  note.textContent = LABELS.fallbackPreparing;
+  if (player.dataset.quick && player.canPlayType('audio/mp4; codecs="mp4a.40.2"')) {
+    load(player.dataset.quick, poll);
+  } else poll();
 }
 if (player) {
-  player.addEventListener('error', audioFallback);
+  player.addEventListener('error', audioFallback, {once:true});
   if (player.error) audioFallback();
 }
 const list = document.getElementById('transcript');
 const caption = document.getElementById('caption');
 const spkBar = document.getElementById('speakers');
+const nameInput = document.getElementById('name');
+const include = document.getElementById('ex_spk');
+const statusNote = document.getElementById('draft');
+const saved = FILE.draft || {};
+let changes = saved.changes || {};
+let structured = !!saved.rows;
+const initialRows=SEGS.map(s=>({...s}));
+if(structured){SEGS.length=0; saved.rows.forEach(s=>SEGS.push(s));}
+let revision = saved.rev;
+nameInput.placeholder = FILE.name;
+nameInput.value = saved.name ?? FILE.name;
+include.checked = saved.include ?? true;
+if (saved.speakers) SPEAKERS.splice(0, SPEAKERS.length, ...saved.speakers);
+for (const [i, values] of Object.entries(changes)) Object.assign(SEGS[i], values);
+function saveDraft(record=true) {
+  if(record) remember();
+  revision = Date.now() + '-' + Math.random();
+  statusNote.textContent = LABELS.saving;
+  parent.postMessage({type:'edit',value:{rev:revision, name:nameInput.value,
+    include:include.checked, speakers:SPEAKERS, changes:structured?{}:changes, ...(structured?{rows:SEGS}:{})}}, '*');
+}
+addEventListener('message', ({source,data}) => {
+  if (source !== parent || data.type !== 'ack') return;
+  if (data.failed) statusNote.textContent = LABELS.storageError;
+  else if (data.rev === revision) statusNote.textContent = LABELS.saved;
+});
+nameInput.addEventListener('input', saveDraft);
+include.addEventListener('change', saveDraft);
+function exportName() {
+  const clean = s => s.trim().replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/[. ]+$/, '');
+  const value = clean(nameInput.value);
+  const base = value === FILE.name ? value : value.replace(/\.(txt|srt|vtt|json)$/i, '');
+  return base || clean(FILE.name) || 'transcript';
+}
+
 let spkSeq = SPEAKERS.length;
 let rows = [];
 let activeIdx = -1;
@@ -87,14 +148,16 @@ function renderSpeakerBar() {
     const nm = document.createElement('input');
     nm.type = 'text';
     nm.value = sp.name;
-    nm.style.color = sp.color;
+    nm.setAttribute('aria-label', LABELS.speaker + ' · ' + sp.key);
+    col.setAttribute('aria-label', LABELS.speaker + ' · ' + sp.name);
     col.addEventListener('input', () => {
       sp.color = col.value;
-      nm.style.color = sp.color;
+      saveDraft();
       renderTranscript();
     });
     nm.addEventListener('input', () => {
       sp.name = nm.value || sp.key;
+      saveDraft();
       renderTranscript();
     });
     chip.appendChild(col);
@@ -106,14 +169,16 @@ function renderSpeakerBar() {
   add.textContent = '+ ' + LABELS.addSpeaker;
   add.addEventListener('click', () => {
     newSpeaker(LABELS.speaker + ' ' + (spkSeq + 1));
+    saveDraft();
     render();
   });
   spkBar.appendChild(add);
 }
 
-function makeSelect(seg) {
+function makeSelect(seg, index) {
   const sel = document.createElement('select');
   sel.className = 'spk';
+  sel.setAttribute('aria-label', LABELS.speaker + ' · ' + fmt(seg.start));
   SPEAKERS.forEach((sp) => {
     const o = document.createElement('option');
     o.value = sp.key;
@@ -131,11 +196,17 @@ function makeSelect(seg) {
   sel.addEventListener('change', () => {
     if (sel.value === '__new__') {
       const name = prompt(LABELS.newSpeakerPrompt);
-      if (name) seg.spk = newSpeaker(name).key;
+      if (name) {
+        seg.spk = newSpeaker(name).key;
+        changes[index] = {text: seg.text, spk: seg.spk};
+        saveDraft();
+      }
       render();
       return;
     }
     seg.spk = sel.value;
+    changes[index] = {text: seg.text, spk: seg.spk};
+    saveDraft();
     sel.style.background = getSpk(seg.spk).color;
     renderTranscript();
   });
@@ -145,10 +216,10 @@ function makeSelect(seg) {
 function renderTranscript() {
   list.innerHTML = '';
   rows = [];
-  SEGS.forEach((seg) => {
+  SEGS.forEach((seg, index) => {
     const row = document.createElement('div');
     row.className = 'line';
-    const ts = document.createElement('span');
+    const ts = document.createElement('button');
     ts.className = 'ts';
     ts.textContent = fmt(seg.start);
     ts.title = LABELS.jumpTo + ' ' + fmt(seg.start);
@@ -156,29 +227,42 @@ function renderTranscript() {
     const tx = document.createElement('span');
     tx.className = 'tx';
     tx.textContent = seg.text;
-    tx.contentEditable = 'true';
+    tx.setAttribute('contenteditable', 'plaintext-only');
+    if (tx.contentEditable !== 'plaintext-only') tx.contentEditable = 'true';
     tx.spellcheck = true;
+    function locate(){
+      const sel=getSelection();
+      if(!sel.rangeCount || !tx.contains(sel.focusNode))return;
+      const range=document.createRange();
+      range.selectNodeContents(tx);
+      range.setEnd(sel.focusNode,sel.focusOffset);
+      selectRow(index,range.toString().length);
+    }
+    tx.onkeyup=tx.onmouseup=tx.onfocus=locate;
     tx.addEventListener('input', () => {
-      seg.text = tx.textContent || '';
+      seg.text = tx.innerText || '';
+      locate();mark();
+      changes[index] = {text: seg.text, spk: seg.spk};
+      saveDraft();
     });
     row.appendChild(ts);
-    row.appendChild(makeSelect(seg));
+    row.appendChild(makeSelect(seg, index));
     row.appendChild(tx);
     list.appendChild(row);
     rows.push(row);
   });
   activeIdx = -1;
+  selectRow(Math.min(selected,rows.length-1));mark();
 }
 
 function render() { renderSpeakerBar(); renderTranscript(); }
 
 function currentIndex(t) {
-  let idx = -1;
   for (let i = 0; i < SEGS.length; i++) {
     if (t >= SEGS[i].start && t < SEGS[i].end) return i;
-    if (t >= SEGS[i].start) idx = i;
+    if (SEGS[i].start > t) break;
   }
-  return idx;
+  return -1;
 }
 function sync(scroll) {
   if (!player) return;
@@ -191,7 +275,7 @@ function sync(scroll) {
       if (scroll) rows[idx].scrollIntoView({ block: 'nearest' });
     }
   }
-  if (caption) {
+  if (caption && !player.dataset.fellBack) {
     const seg = SEGS[idx];
     caption.innerHTML = seg ? '<span>' + seg.text.replace(/</g, '&lt;') + '</span>' : '';
   }
@@ -253,8 +337,6 @@ function download(name, text) {
 const EXPORTS = { ex_txt: toTxt, ex_srt: toSrt, ex_vtt: toVtt, ex_json: toJson };
 Object.keys(EXPORTS).forEach((id) => {
   document.getElementById(id).addEventListener('click', () => {
-    download('transcript.' + id.slice(3), EXPORTS[id]());
+    download(exportName() + '.' + id.slice(3), EXPORTS[id]());
   });
 });
-
-render();

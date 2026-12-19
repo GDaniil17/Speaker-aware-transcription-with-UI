@@ -29,3 +29,6 @@ static/*
 
 # OS
 .DS_Store
+
+# Local browser checks and screen recordings
+/output/playwright/

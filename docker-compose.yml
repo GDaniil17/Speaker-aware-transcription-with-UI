@@ -5,6 +5,7 @@ services:
       - "8501:8501"
     environment:
       HF_TOKEN: ${HF_TOKEN:-}
+      SPEAKER_LIBRARY: /data/.speaker-transcribe
     volumes:
       - ./hf_cache:/app/hf_cache
       - ./data:/data

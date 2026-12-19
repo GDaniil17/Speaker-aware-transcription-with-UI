@@ -21,57 +21,60 @@ class Source:
     path: str | None = None
 
     @property
-    def ready(self) -> bool:
-        return self.uploaded is not None or self.path is not None
+    def name(self) -> str:
+        return self.uploaded.name if self.uploaded is not None else Path(self.path).name
 
 
-def render_source() -> Source:
-    st.subheader(tr("Add a recording"))
-    modes = ["Upload file", "Local path"]
+def render_source() -> list[Source]:
+    modes = ["Upload files", "Local path"]
     mode = st.segmented_control(
         tr("Source"),
         modes,
-        default="Upload file",
+        default="Upload files",
         format_func=tr,
         label_visibility="collapsed",
         key=locale_key("input_source", modes),
     )
-    if mode == "Upload file":
+    if mode != "Local path":
         uploaded = st.file_uploader(
             tr("Audio or video file"),
             type=UPLOAD_TYPES,
             label_visibility="collapsed",
-            key="uploaded_media",
+            accept_multiple_files=True,
+            key=f"uploaded_media_{st.session_state.get('batch_number', 0)}",
         )
-        return Source(uploaded=uploaded)  # the uploader itself shows name and size
+        return [Source(uploaded=file) for file in uploaded]
 
-    # A file chosen in the browser below lands here on the next run: a widget's
-    # value cannot change once the widget has been drawn in the current run.
-    if "_browsed_path" in st.session_state:
-        st.session_state.picked_path = st.session_state.pop("_browsed_path")
-    if "picked_path" not in st.session_state:
-        st.session_state.picked_path = ""
-    typed = st.text_input(
-        tr("Path to an existing file on this machine"),
-        key="picked_path",
+    paths = st.text_area(
+        tr("Local files, one path per line"),
+        key="picked_paths",
         placeholder="/path/to/recording.mp3",
+        height=100,
     )
-    # In Docker, recordings are mounted at /data.
     default_root = "/data" if Path("/data").is_dir() else str(Path.home())
     with st.expander(f"📂 {tr('Browse files on this machine')}"):
         _file_browser(default_root)
-    if not typed:
-        return Source()
-    selected = Path(typed).expanduser()
-    if not selected.is_file():
-        st.error(tr("File not found."))
-        return Source()
-    st.caption(f"✓ {selected.name}")
-    return Source(path=str(selected))
+    selected = list(
+        dict.fromkeys(
+            Path(line.strip()).expanduser() for line in paths.splitlines() if line.strip()
+        )
+    )
+    for path in selected:
+        if not path.is_file() or path.suffix.lower() not in MEDIA_EXTS:
+            st.error(f"{tr('Check file path and format')} · {path.name}")
+            return []
+    return [Source(path=str(path)) for path in selected]
+
+
+def _append_files(key: str):
+    state = st.session_state
+    paths = state.get("picked_paths", "").splitlines()
+    state.picked_paths = "\n".join(dict.fromkeys([*paths, *state[key]]))
+    state[key] = []
 
 
 def _file_browser(start_dir: str) -> None:
-    """Server-side folder/file navigator; writes the choice to picked_path."""
+    """Server-side folder/file navigator; appends selected files to picked_paths."""
     ss = st.session_state
     cur = Path(ss.get("browse_dir", start_dir)).expanduser()
     if not cur.is_dir():
@@ -93,18 +96,28 @@ def _file_browser(start_dir: str) -> None:
     up = tr("⬆️  .. (up one level)")
     options = [placeholder, up]
     options += [f"📁 {p.name}" for p in dirs]
-    options += [f"🎵 {p.name}" for p in files]
 
-    choice = st.selectbox(tr("Browse"), options, key=f"browse_{cur}")
+    def navigate():
+        choice = ss.browse_folder
+        if choice == up:
+            ss.browse_dir = str(cur.parent)
+        elif choice.startswith("📁 "):
+            ss.browse_dir = str(cur / choice[2:])
+        ss.browse_folder = placeholder
 
-    if choice == up:
-        ss.browse_dir = str(cur.parent)
-        st.rerun()
-    elif choice.startswith("📁 "):
-        ss.browse_dir = str(cur / choice[2:].strip())
-        st.rerun()
-    elif choice.startswith("🎵 "):
-        picked = str(cur / choice[2:].strip())
-        if picked != ss.get("_last_browsed"):  # a new pick, not the same one again
-            ss._last_browsed = ss._browsed_path = picked
-            st.rerun()
+    st.selectbox(tr("Browse"), options, key="browse_folder", on_change=navigate)
+
+    key = f"local_files_{cur}"
+    picked = st.multiselect(
+        tr("Recordings"),
+        [str(p) for p in files],
+        format_func=lambda path: Path(path).name,
+        key=key,
+    )
+    st.button(
+        tr("Add selected"),
+        key=f"add_{cur}",
+        disabled=not picked,
+        on_click=_append_files,
+        args=(key,),
+    )

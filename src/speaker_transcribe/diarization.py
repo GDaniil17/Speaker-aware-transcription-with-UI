@@ -105,14 +105,12 @@ def _shared_trunk_get_embeddings(pipeline, original):
     return get_embeddings
 
 
-def diarize(
-    wav_path: Path,
-    settings: Settings,
-    progress: ProgressFn | None,
-    on_progress: ProgressBarFn | None = None,
-):
-    """Run pyannote diarization, returning (segments, speaker_map)."""
-    import torch
+# Loaded pipelines by model id. Batch runs and the API diarize many files in one
+# process; reloading pyannote from disk for each short call adds seconds per file.
+_PIPELINES: dict[str, object] = {}
+
+
+def _load_pipeline(settings: Settings, progress: ProgressFn | None):
     from pyannote.audio import Pipeline as DiarizationPipeline
 
     # A downloaded pipeline loads from disk: no token and no network needed.
@@ -140,6 +138,23 @@ def diarize(
         )
     if hasattr(pipeline, "get_embeddings") and hasattr(pipeline, "_embedding"):
         pipeline.get_embeddings = _shared_trunk_get_embeddings(pipeline, pipeline.get_embeddings)
+    return pipeline
+
+
+def diarize(
+    wav_path: Path,
+    settings: Settings,
+    progress: ProgressFn | None,
+    on_progress: ProgressBarFn | None = None,
+):
+    """Run pyannote diarization, returning (segments, speaker_map)."""
+    import torch
+
+    pipeline = _PIPELINES.get(settings.diarization_model)
+    if pipeline is None:
+        pipeline = _load_pipeline(settings, progress)
+        _PIPELINES.clear()  # keep one pipeline, like the ASR model cache
+        _PIPELINES[settings.diarization_model] = pipeline
     hook = _make_diarization_hook(progress, on_progress)
     # The pipeline crops overlapping windows repeatedly for speaker embeddings.
     # A waveform lets pyannote slice memory instead of reopening/decoding the

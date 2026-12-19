@@ -1,4 +1,4 @@
-"""v4 uses the official API, formatted head and absolute word timestamps."""
+"""v4 and Multilingual-v2 use the official API, E2E head and absolute word timestamps."""
 
 import io
 import sys
@@ -221,3 +221,196 @@ def test_memory_audio_matches_legacy_wav_rounding(monkeypatch, tmp_path):
     settings = Settings(engine="gigaam", whisper_model="gigaam-v4-rnnt")
     assert list(gigaam.transcribe(source, settings, [], {}, None)) == []
     assert seen == [True]
+
+
+@pytest.mark.parametrize(
+    "requested,expected",
+    [("kk", "kk"), (None, None), ("ja", None)],  # ja: not in the checkpoint, so auto
+)
+def test_multilingual_v2_reuses_optimized_v4_path(monkeypatch, tmp_path, requested, expected):
+    """Same loader, cache, E2E-only decode and parallel workers; language tag passed on."""
+    import numpy as np
+
+    loaded, languages, keys = [], [], []
+
+    def load_model(name, **kwargs):
+        loaded.append((name, kwargs["device"], kwargs["download_root"]))
+        return object()
+
+    def decode(model, samples, device, language):
+        languages.append(language)
+        return "Сәлем, әлем!", [SimpleNamespace(start=0.1, end=0.5, text="Сәлем,")]
+
+    def cached(key, build):
+        keys.append(key)
+        return build()
+
+    monkeypatch.setenv("GIGAAM_CACHE_DIR", str(tmp_path))
+    monkeypatch.setitem(sys.modules, "gigaam", SimpleNamespace(load_model=load_model))
+    monkeypatch.setattr(gigaam, "module_available", lambda _: True)
+    monkeypatch.setattr(gigaam, "cached_model", cached)
+    downloads = []
+    monkeypatch.setattr(gigaam_v4, "download_model", lambda model, _: downloads.append(model))
+    monkeypatch.setattr(gigaam, "ensure_repo_downloaded", lambda *a: None)
+    monkeypatch.setattr(gigaam, "read_wav_samples", lambda _: np.zeros(64000, dtype=np.float32))
+    monkeypatch.setattr(gigaam, "speech_pieces", lambda _: [(0, 16000), (32000, 48000)])
+    monkeypatch.setattr(gigaam, "_decode_e2e", decode)
+    monkeypatch.setattr(gigaam, "is_apple_silicon", lambda: True)
+    monkeypatch.setattr(gigaam, "perf_cores", lambda: 8)
+    messages = []
+    settings = Settings(
+        engine="gigaam", whisper_model="gigaam-multilingual-v2-rnnt", language=requested
+    )
+    rows = list(gigaam.transcribe(tmp_path / "t.wav", settings, [], {}, messages.append))
+
+    model = "gigaam-multilingual-v2-rnnt"
+    assert downloads == [model]
+    assert loaded == [("multilingual_v2_rnnt", "cpu", str(tmp_path))]
+    assert keys == [("gigaam", "multilingual_v2_rnnt", "cpu")]
+    assert languages == [expected, expected]
+    # Pieces come back in order with their absolute start times.
+    assert [(r.start, r.text) for r in rows] == [(0.0, "Сәлем, әлем!"), (2.0, "Сәлем, әлем!")]
+    assert any("GigaAM Multilingual-v2 (cpu, 2 worker(s))" in m for m in messages)
+    assert any("detecting it instead" in m for m in messages) == (requested == "ja")
+
+
+def test_multilingual_v2_download_and_cache_use_official_files(monkeypatch, tmp_path):
+    monkeypatch.setenv("GIGAAM_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(gigaam_v4, "_file_size", lambda _: 10)
+    monkeypatch.setattr(model_downloads, "repo_files_cached", lambda *a: True)
+    model = "gigaam-multilingual-v2-rnnt"
+    assert model_downloads.model_repos("gigaam", model) == [
+        (model_downloads.VAD_REPO, model_downloads.VAD_FILES)
+    ]
+    assert not model_downloads.model_is_cached("gigaam", model)
+    assert model_downloads.download_size("gigaam", model) == 30
+    for name in gigaam_v4.MODEL_FILES[model]:
+        (tmp_path / name).write_bytes(b"x")
+    assert model_downloads.model_is_cached("gigaam", model)
+    assert model_downloads.download_size("gigaam", model) == 0
+    # v4 files do not count as Multilingual-v2 and vice versa.
+    assert not gigaam_v4.model_is_cached("gigaam-v4-rnnt")
+
+
+def test_mps_batches_sort_lengths_within_windows_and_keep_order(monkeypatch):
+    monkeypatch.setattr(gigaam, "WINDOW_BATCHES", 2)
+    spans = [(0, 50), (0, 10), (0, 40), (0, 20), (0, 30), (0, 5)]
+    batches = []
+
+    def decode_batch(batch):
+        batches.append([hi for _, hi in batch])
+        return [hi for _, hi in batch]
+
+    results = gigaam._windowed_batches(decode_batch, iter(spans), batch_size=2)
+    assert list(results) == [50, 10, 40, 20, 30, 5]
+    # Shortest first inside each window of four; no batch crosses a window.
+    assert batches == [[10, 20], [40, 50], [5, 30]]
+
+
+@pytest.mark.parametrize("head_device", ["cpu", "meta"])
+def test_gpu_batch_decodes_on_the_heads_device(head_device):
+    """MPS keeps heads on the CPU, CUDA on the GPU: encoder output follows the head."""
+    import numpy as np
+    import torch
+
+    calls = {}
+
+    class Moved:
+        def __init__(self, name):
+            self.name = name
+
+        def float(self):
+            return self
+
+        def to(self, device):
+            calls.setdefault("moved_to", []).append(str(device))
+            return self.name
+
+    def forward(waveform, lengths, language):
+        calls["forward"] = (waveform.shape, lengths.tolist(), language)
+        assert waveform[1, 2:].abs().sum() == 0  # padded with zeros
+        return Moved("encoded"), Moved("encoded_lengths")
+
+    head = torch.nn.Linear(1, 1, device=head_device)
+
+    def decode_head(selected, decoding, encoded, encoded_lengths, lengths, **kwargs):
+        assert (selected, decoding, encoded, encoded_lengths) == (
+            head,
+            "dec",
+            "encoded",
+            "encoded_lengths",
+        )
+        calls["decode"] = (lengths.tolist(), kwargs)
+        return [("a", []), ("b", [])]
+
+    model = SimpleNamespace(
+        _device=torch.device("cpu"),
+        forward=forward,
+        heads={"e2e": head},
+        decodings={"e2e": "dec"},
+        _decode_head=decode_head,
+    )
+    pieces = [np.ones(3, dtype=np.float32), np.ones(2, dtype=np.float32)]
+    assert gigaam._decode_e2e_batch(model, pieces, "kk") == [("a", []), ("b", [])]
+    assert calls["forward"] == ((2, 3), [3, 2], "kk")
+    assert calls["decode"] == ([3, 2], {"word_timestamps": True})
+    assert calls["moved_to"] == [head_device, head_device]
+
+
+@pytest.mark.parametrize(
+    "device,requested,expected",
+    [("mps", 0, 8), ("cuda", 0, 1), ("cuda", 16, 16), ("mps", 4, 4), ("cpu", 16, 1)],
+)
+def test_gpu_batch_size_defaults(device, requested, expected):
+    assert gigaam.gpu_batch_size(device, requested) == expected
+
+
+def test_mps_load_keeps_heads_on_cpu(monkeypatch, tmp_path):
+    moved = []
+    model = SimpleNamespace(heads=SimpleNamespace(to=moved.append))
+    sdk = SimpleNamespace(load_model=lambda name, **kwargs: model)
+    monkeypatch.setenv("GIGAAM_CACHE_DIR", str(tmp_path))
+    assert gigaam._load_pytorch(sdk, "multilingual_v2_rnnt", "mps") is model
+    assert moved == ["cpu"]
+    gigaam._load_pytorch(sdk, "multilingual_v2_rnnt", "cpu")
+    assert moved == ["cpu"]
+
+
+@pytest.mark.parametrize(
+    "overrides,mps,expected",
+    [
+        ({"gigaam_device": "mps"}, True, "mps"),
+        ({"gigaam_device": "mps"}, False, "cpu"),  # no Apple GPU: stay on the CPU
+        ({"gigaam_device": "auto"}, True, "cpu"),  # GPU diarization keeps the GPU
+        ({"gigaam_device": "auto", "diarize": False}, True, "mps"),
+        ({"gigaam_device": "auto", "diarization_device": "cpu"}, True, "mps"),
+        ({"gigaam_device": "auto", "diarize": False}, False, "cpu"),
+        ({"gigaam_device": "cpu", "diarize": False}, True, "cpu"),
+        ({"gigaam_device": "mps", "device": "cuda"}, True, "cuda"),
+        ({"gigaam_device": "mps", "whisper_model": "gigaam-v3-e2e-rnnt"}, True, "cpu"),
+        ({"gigaam_device": "mps", "engine": "whisper"}, True, "cpu"),
+    ],
+)
+def test_gigaam_device_and_parallel_diarization(monkeypatch, overrides, mps, expected):
+    from speaker_transcribe import pipeline, runtime
+
+    monkeypatch.setattr(runtime, "mps_available", lambda: mps)
+    values = {
+        "engine": "gigaam",
+        "whisper_model": "gigaam-multilingual-v2-rnnt",
+        "device": "cpu",
+        "compute_type": "int8",
+        "diarization_device": "mps",
+        **overrides,
+    }
+    settings = Settings(**values)
+    if settings.engine == "gigaam":
+        assert runtime.gigaam_device(settings) == expected
+    # Auto parallel diarization pairs a GPU diarizer only with CPU-bound ASR.
+    if settings.engine == "gigaam" and settings.device == "cpu" and settings.diarize:
+        assert pipeline.parallel_diarization_enabled(settings) is (expected == "cpu")
+
+
+def test_invalid_gigaam_device_is_rejected():
+    with pytest.raises(ValueError, match="gigaam_device"):
+        Settings(gigaam_device="gpu", device="cpu", compute_type="int8")

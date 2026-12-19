@@ -83,6 +83,15 @@ def _unit_segments(rows, offset: float, diar: list[dict], sp_map: dict) -> list[
     return segments
 
 
+def _detect_speech(wav_path: Path, settings: Settings, progress):
+    if settings.silence_filter == "off":
+        return None
+    from speaker_transcribe.silence import speech_regions
+
+    log(progress, f"Detecting speech · {settings.silence_filter}…")
+    return speech_regions(wav_path, settings.silence_filter)
+
+
 def _transcribe_all(
     wav_path: Path,
     settings: Settings,
@@ -91,6 +100,7 @@ def _transcribe_all(
     progress: ProgressFn | None,
     on_progress: ProgressBarFn | None = None,
     diarization: Callable[[], tuple[list[dict], dict]] | None = None,
+    regions: list[tuple[float, float]] | None = None,
 ) -> list[TranscriptSegment]:
     """Transcribe the prepared WAV, cutting it into chunks whenever it stalls.
 
@@ -104,10 +114,17 @@ def _transcribe_all(
     ladder = tuple(settings.chunk_ladder) if settings.chunk_fallback else ()
     chunk_dir = wav_path.parent / "chunks"
 
+    if regions == []:
+        return []
+    if regions is not None:
+        # The input is already cropped. Avoid another faster-whisper VAD pass.
+        settings = replace(settings, vad_filter=False)
+
     with transcription_runner(settings.stall_timeout) as run_job:
 
         def run_unit(unit: Unit) -> list:
-            log(progress, f"Transcribing {unit.label}…")
+            if regions is None or unit.index == 1 or unit.index % 25 == 0:
+                log(progress, f"Transcribing {unit.label}…")
             whole = unit.chunk_size is None and unit.start <= 0 and unit.end >= total - 0.05
             piece = (
                 wav_path
@@ -120,12 +137,14 @@ def _transcribe_all(
                 )
             )
             try:
+                # Avoid thousands of repeated model-loading messages on long files.
+                detail = progress if regions is None or unit.index == 1 else None
                 rows = run_job(
                     piece,
                     replace(settings, start=0.0, duration=unit.duration),
                     _shift_diar(diar, unit.start),
                     sp_map,
-                    progress,
+                    detail,
                     _unit_progress(unit, total, on_progress),
                 )
             finally:
@@ -142,6 +161,7 @@ def _transcribe_all(
             log=progress,
             whole_file_first=settings.try_whole_file_first,
             skip_failed=settings.skip_failed_chunks,
+            regions=regions,
         )
 
     if diarization is not None:
@@ -166,6 +186,10 @@ def asr_runs_on_cpu(settings: Settings) -> bool:
     """True when the selected ASR engine and backend compute on the CPU."""
     if settings.device != "cpu":
         return False
+    if settings.engine == "gigaam":
+        from speaker_transcribe.runtime import gigaam_device
+
+        return gigaam_device(settings) == "cpu"
     if settings.engine == "whisper":
         return settings.backend != "mlx"
     if settings.engine == "parakeet":
@@ -196,6 +220,7 @@ def _transcribe_while_diarizing(
     settings: Settings,
     progress: ProgressFn | None,
     on_progress: ProgressBarFn | None,
+    regions: list[tuple[float, float]] | None = None,
 ) -> list[TranscriptSegment]:
     """Diarize in a background thread while transcription runs, then attribute.
 
@@ -235,7 +260,14 @@ def _transcribe_while_diarizing(
 
     try:
         return _transcribe_all(
-            wav_path, settings, [], {}, progress, on_progress, diarization=wait_for_diarization
+            wav_path,
+            settings,
+            [],
+            {},
+            progress,
+            on_progress,
+            diarization=wait_for_diarization,
+            regions=regions,
         )
     except BaseException:
         cancel.set()
@@ -250,6 +282,11 @@ def run_pipeline(
 ) -> list[TranscriptSegment]:
     """End-to-end: prepare audio, diarize, transcribe, attribute speakers."""
     with tempfile.TemporaryDirectory(prefix="spk_") as tmp:
+        result = None
+        if settings.channels != "mix":
+            result = _transcribe_channels(settings, Path(tmp), progress, on_progress)
+        if result is not None:
+            return _finish(result, settings, progress)
         wav_path = Path(tmp) / "input.wav"
         log(progress, "Preparing audio…")
         prepare_audio(
@@ -259,9 +296,13 @@ def run_pipeline(
             duration=settings.duration,
         )
 
+        # Keep a single speaker map on the original timeline across all speech spans.
+        regions = _detect_speech(wav_path, settings, progress)
+        if regions == []:
+            return _finish([], settings, progress)
         if parallel_diarization_enabled(settings):
             log(progress, "Diarizing and transcribing at the same time…")
-            result = _transcribe_while_diarizing(wav_path, settings, progress, on_progress)
+            result = _transcribe_while_diarizing(wav_path, settings, progress, on_progress, regions)
         else:
             if settings.diarize:
                 from speaker_transcribe.diarization import diarize
@@ -270,16 +311,70 @@ def run_pipeline(
             else:
                 log(progress, "Skipping diarization — transcription only.")
                 diar, sp_map = [], {}
-            result = _transcribe_all(wav_path, settings, diar, sp_map, progress, on_progress)
+            result = _transcribe_all(
+                wav_path, settings, diar, sp_map, progress, on_progress, regions=regions
+            )
 
         if not settings.diarize:
             for seg in result:
                 seg.speaker = "Speaker 1"
+    return _finish(result, settings, progress)
 
+
+def _finish(result, settings: Settings, progress) -> list[TranscriptSegment]:
     if settings.start:
         for seg in result:
             seg.start += settings.start
             seg.end += settings.start
 
     log(progress, f"Done — {len(result)} transcript segment(s).")
+    return result
+
+
+def _transcribe_channels(settings: Settings, folder: Path, progress, on_progress):
+    """One speaker per channel; None when the file should be mixed and diarized."""
+    from dataclasses import replace
+
+    from speaker_transcribe import channels
+    from speaker_transcribe.audio import read_wav_samples
+
+    count = channels.channel_count(settings.input_path)
+    if count < 2:
+        if settings.channels == "split":
+            log(progress, "Mono recording: nothing to split; using the normal pipeline.")
+        return None
+    log(progress, "Preparing both channels…")
+    left_path, right_path = channels.extract_channels(settings, folder)
+    left, right = read_wav_samples(left_path), read_wav_samples(right_path)
+    if settings.channels == "auto":
+        separate, reason = channels.looks_like_separate_speakers(left, right)
+        if not separate:
+            log(progress, f"Mixing channels: {reason}.")
+            return None
+        log(progress, f"Transcribing channels separately: {reason}.")
+    one_speaker = replace(settings, diarize=False)
+    result: list[TranscriptSegment] = []
+    sides = ((left, right, channels.LABELS[0]), (right, left, channels.LABELS[1]))
+    for index, (own, other, label) in enumerate(sides, 1):
+        gated = channels.write_wav(folder / f"gated{index}.wav", channels.gate_bleed(own, other))
+        log(progress, f"Channel {index} of 2 ({label})…")
+        segments = _transcribe_all(
+            gated,
+            one_speaker,
+            [],
+            {},
+            progress,
+            on_progress,
+            regions=_detect_speech(gated, one_speaker, progress),
+        )
+        dropped = 0
+        for seg in segments:
+            if channels.mostly_bleed(own, other, seg.start, seg.end):
+                dropped += 1
+                continue
+            seg.speaker = label
+            result.append(seg)
+        if dropped:
+            log(progress, f"Dropped {dropped} echo segment(s) from channel {index}.")
+    result.sort(key=lambda seg: (seg.start, seg.end))
     return result

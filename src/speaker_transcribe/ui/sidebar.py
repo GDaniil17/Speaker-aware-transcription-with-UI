@@ -93,21 +93,76 @@ class Choices:
         return Settings(input_path=input_path, hf_token=self.hf_token or None, **self.options)
 
 
+def _apply_preset(filters):
+    state = st.session_state
+    preset = state.preset
+    if preset == "Custom":
+        return
+    state.diarize = preset != "Lecture"
+    if state.diarize:
+        state.min_speakers = 2
+        state.max_speakers = 2 if preset == "Interview" else 8
+    if len(filters) > 1:
+        state.silence_filter = "silero" if "silero" in filters else "gigaam"
+
+
+def _manual():
+    st.session_state.preset = "Custom"
+
+
 def render_sidebar(basic_mode: bool) -> Choices:
     """Draw the settings sidebar and return what was chosen."""
     with st.sidebar:
         _header()
+        filters = {"off": tr("Off")}
+        if faster_whisper_available():
+            filters["silero"] = "Silero VAD"
+        if not basic_mode and importlib.util.find_spec("gigaam"):
+            filters["gigaam"] = "GigaAM VAD"
+        presets = ["Custom"]
+        if not basic_mode:
+            presets.extend(["Interview", "Meeting"])
+        if len(filters) > 1 or not basic_mode:
+            presets.append("Lecture")
+        if len(presets) > 1:
+            st.selectbox(
+                tr("Preset"),
+                presets,
+                key="preset",
+                format_func=tr,
+                on_change=_apply_preset,
+                args=(filters,),
+                help=tr("Sets speakers and silence filtering for the next run."),
+            )
+
         engine, engine_ok = _engine_picker(basic_mode)
         options, resolved_backend = _model_and_language(engine, basic_mode)
         model_ready = _model_download(
             engine, str(options["whisper_model"]), resolved_backend, engine_ok
         )
         st.divider()
+
+        if len(filters) > 1:
+            options["silence_filter"] = st.selectbox(
+                tr("Skip silence before transcription"),
+                list(filters),
+                format_func=filters.get,
+                key="silence_filter",
+                on_change=_manual,
+                help=tr("Keep original timestamps. GigaAM VAD downloads once."),
+            )
         diarize, diar_cached, hf_token, speakers = _speakers(basic_mode)
         options.update(speakers, diarize=diarize)
         options.update(_audio_range())
         recovery, ladder_error = _advanced(engine, resolved_backend)
         options.update(recovery)
+        with st.expander(tr("Interface and export")):
+            st.toggle(
+                tr("Customize ZIP"),
+                key="custom_zip",
+                value=True,
+                help=tr("Choose recordings and formats before downloading."),
+            )
         _guidance()
     return Choices(
         engine=engine,
@@ -136,7 +191,6 @@ def _header() -> None:
         label_visibility="collapsed",
         help="Interface language / Язык интерфейса",
     )
-    st.caption(tr("Choose a model, then download it before processing a file."))
 
 
 def _engine_picker(basic_mode: bool) -> tuple[str, bool]:
@@ -239,7 +293,8 @@ def _model_and_language(engine: str, basic_mode: bool) -> tuple[dict[str, object
             backend_options.append("faster-whisper")
         # The quick-start launcher tells the UI which backend it installed.
         default_backend = os.environ.get("SPEAKER_TRANSCRIBE_BACKEND", "Auto")
-        backend_label = st.selectbox(
+        compute = st.expander(tr("Computing"))
+        backend_label = compute.selectbox(
             tr("Backend"),
             backend_options,
             index=backend_options.index(default_backend)
@@ -257,7 +312,10 @@ def _model_and_language(engine: str, basic_mode: bool) -> tuple[dict[str, object
         runtime_label = ENGINES[engine].label
         if engine == "parakeet" and (parakeet := parakeet_backend()):
             runtime_label += f" · {PARAKEET_BACKEND_LABELS[parakeet]}"
-    st.caption(f"{tr('Transcription')}: **{runtime_label}**")
+    if engine == "whisper":
+        compute.caption(runtime_label)
+    elif engine == "parakeet":
+        st.caption(runtime_label)
 
     if engine == "whisper":
         models = list(WHISPER_MODELS)
@@ -289,7 +347,10 @@ def _gigaam_model_picker() -> str:
         versions,
         format_func=lambda v: GIGAAM_VERSIONS[v],
         horizontal=True,
-        help=tr("v4 supports Russian and English with punctuation and capitals (PyTorch)."),
+        help=tr(
+            "v4 supports Russian and English, Multilingual-v2 supports 21 languages; "
+            "both add punctuation and capitals (PyTorch)."
+        ),
         key="gigaam_version",
     )
     models = [m for m in GIGAAM_MODELS if gigaam_version(m) == version]
@@ -300,7 +361,7 @@ def _gigaam_model_picker() -> str:
         format_func=lambda m: f"{m} · {tr('recommended')}" if m == recommended else m,
         key=f"model_gigaam_{version}",
     )
-    st.caption(tr(GIGAAM_MODELS[model]))
+
     return model
 
 
@@ -326,7 +387,7 @@ def _model_download(engine: str, model: str, resolved_backend: str, engine_ok: b
     download_error = download_task.snapshot()[3] if download_task is not None else None
     model_ready = not downloading_this and model_is_cached(engine, model, resolved_backend)
     if model_ready:
-        st.success(f"✓ {tr('Downloaded and ready')}")
+        st.caption(f"✓ {tr('Downloaded and ready')}")
         return True
     if not engine_ok:
         return False
@@ -376,6 +437,7 @@ def _speakers(basic_mode: bool) -> tuple[bool, bool, str, dict[str, object]]:
         disabled=basic_mode,
         help=tr("Automatically assign transcript lines to speakers using pyannote."),
         key="diarize",
+        on_change=_manual,
     )
     if basic_mode:
         st.caption(tr("Speaker identification needs the full setup (start with --full)."))
@@ -399,9 +461,13 @@ def _speakers(basic_mode: bool) -> tuple[bool, bool, str, dict[str, object]]:
         )
         hf_token = typed_token.strip() or env_token
     if diarize:
-        col_a, col_b = st.columns(2)
-        min_speakers = col_a.number_input(tr("Min speakers"), 1, 20, 2, key="min_speakers")
-        max_speakers = col_b.number_input(tr("Max speakers"), 1, 20, 5, key="max_speakers")
+        col_a, col_b = st.expander(tr("Speaker count")).columns(2)
+        min_speakers = col_a.number_input(
+            tr("Min speakers"), 1, 20, 2, key="min_speakers", on_change=_manual
+        )
+        max_speakers = col_b.number_input(
+            tr("Max speakers"), 1, 20, 5, key="max_speakers", on_change=_manual
+        )
     else:
         min_speakers, max_speakers = 1, 5
         st.caption(tr("Transcription only; you can edit speaker labels later."))
@@ -489,8 +555,11 @@ def _whisper_parameters(resolved_backend: str) -> dict[str, object]:
     )
     options: dict[str, object] = {
         "beam_size": None if beam_choice == "Auto" else int(beam_choice),
-        "vad_filter": st.checkbox(tr("VAD filter (skip silence)"), value=True, key="vad_filter"),
     }
+    if resolved_backend != "mlx" and st.session_state.get("silence_filter", "off") == "off":
+        options["vad_filter"] = st.checkbox(
+            tr("VAD filter (skip silence)"), value=True, key="vad_filter"
+        )
     with st.expander(tr("Advanced Whisper parameters")):
         temperature_label = st.selectbox(
             tr("Temperature"),

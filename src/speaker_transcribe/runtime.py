@@ -66,6 +66,37 @@ def perf_cores() -> int:
     return max((os.cpu_count() or 2) // 2, 1)
 
 
+def mps_available() -> bool:
+    try:
+        import torch
+
+        return torch.backends.mps.is_available()
+    except Exception:
+        return False
+
+
+def gigaam_device(settings) -> str:
+    """Where GigaAM's PyTorch models (v4, Multilingual-v2) run; ONNX models use the CPU.
+
+    CUDA follows the ASR device. On Apple Silicon `auto` uses the GPU (MPS) only
+    when diarization does not: there batched GPU decoding was 1.7x faster with
+    identical text. With GPU diarization the CPU keeps the GPU free for it; sharing
+    was 11% faster warm but 1.8x slower on a cold first run (see
+    docs/gigaam-multilingual-v2-performance.md).
+    """
+    from speaker_transcribe import gigaam_v4
+
+    if settings.engine != "gigaam" or settings.whisper_model not in gigaam_v4.MODEL_FILES:
+        return "cpu"
+    if settings.device == "cuda":
+        return "cuda"
+    choice = settings.gigaam_device
+    if choice == "auto":
+        gpu_diarization = settings.diarize and settings.diarization_device != "cpu"
+        choice = "cpu" if gpu_diarization else "mps"
+    return "mps" if choice == "mps" and mps_available() else "cpu"
+
+
 def detect_diarization_device() -> str:
     """Best torch device for pyannote: cuda > mps (Apple GPU) > cpu."""
     try:

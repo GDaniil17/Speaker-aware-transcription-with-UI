@@ -29,12 +29,13 @@ def main() -> None:
     parser.add_argument("--start", type=float, default=0.0)
     parser.add_argument("--duration", type=float)
     parser.add_argument("--model", choices=list(GIGAAM_MODELS), default="gigaam-v4-rnnt")
-    parser.add_argument("--language", choices=["auto", "ru", "en"], default="ru")
+    parser.add_argument("--language", default="ru", help="Language code, or 'auto'.")
     parser.add_argument("--no-diarize", action="store_true")
     parser.add_argument("--min-speakers", type=int, default=2)
     parser.add_argument("--max-speakers", type=int, default=5)
     parser.add_argument("--stall-timeout", type=float, default=600.0)
     parser.add_argument("--gigaam-workers", type=int, default=0)
+    parser.add_argument("--gigaam-device", choices=["auto", "cpu", "mps"], default="auto")
     parser.add_argument("--parallel-diarization", choices=["auto", "on", "off"], default="auto")
     args = parser.parse_args()
     if args.language != "auto" and args.language not in gigaam_languages(args.model):
@@ -60,6 +61,7 @@ def main() -> None:
         stall_timeout=args.stall_timeout,
         skip_failed_chunks=False,
         gigaam_workers=args.gigaam_workers,
+        gigaam_device=args.gigaam_device,
         parallel_diarization=args.parallel_diarization,
     )
     events: list[dict] = []
@@ -139,6 +141,7 @@ def main() -> None:
             "duration": settings.duration,
             "stall_timeout": settings.stall_timeout,
             "gigaam_workers": settings.gigaam_workers,
+            "gigaam_device": settings.gigaam_device,
             "parallel_diarization": settings.parallel_diarization,
             "parallel_diarization_used": parallel_diarization_enabled(settings),
         },

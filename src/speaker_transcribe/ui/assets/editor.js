@@ -1,0 +1,166 @@
+// Structural edits use full rows. Older drafts store only changed lines.
+const toolbar = document.createElement('div');
+toolbar.id='tools';
+list.before(toolbar);
+function control(id, label, action) {
+  const button=document.createElement('button');
+  button.id=id;
+  button.textContent=label;
+  button.onclick=action;
+  toolbar.append(button);
+  return button;
+}
+function field(id, label) {
+  const input=document.createElement('input');
+  input.id=id;
+  input.placeholder=label;
+  input.setAttribute('aria-label',label);
+  toolbar.append(input);
+  return input;
+}
+const query=field('query',LABELS.find);
+const counter=document.createElement('small');
+toolbar.append(counter);
+control('prev','↑',()=>navigate(-1));
+control('next','↓',()=>navigate(1));
+control('replaceToggle',LABELS.replace,()=>{
+  replaceBar.hidden=!replaceBar.hidden;
+  if (!replaceBar.hidden) replacement.focus();
+});
+const undo=control('undo','↶',()=>restore(-1));
+const redo=control('redo','↷',()=>restore(1));
+undo.title=LABELS.undo;
+redo.title=LABELS.redo;
+const replaceBar=document.createElement('div');
+replaceBar.id='replaceBar';
+replaceBar.hidden=true;
+const replacement=field('replacement',LABELS.newText);
+const one=control('one',LABELS.replace,()=>substitute(false));
+const all=control('all',LABELS.all,()=>substitute(true));
+replaceBar.append(replacement,one,all);
+list.before(replaceBar);
+const actions=document.createElement('div');
+actions.id='actions';
+const split=control('split',LABELS.split,splitLine);
+const merge=control('merge',LABELS.merge,mergeLine);
+const hint=document.createElement('small');
+actions.append(split,merge,hint);
+list.after(actions);
+let selected=0, caret=0, matches=[], cursor=0;
+function selectRow(index,offset=0){
+  rows[selected]?.classList.remove('chosen');
+  selected=index;
+  caret=offset;
+  rows[index]?.classList.add('chosen');
+  split.disabled=offset<=0 || offset>=SEGS[index].text.length;
+  merge.disabled=index>=SEGS.length-1;
+  hint.textContent=LABELS.hint;
+}
+function mark() {
+  matches=[];
+  if(query.value){
+    const regex=new RegExp(query.value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'giu');
+    SEGS.forEach((s,i)=>{
+      for(const m of s.text.matchAll(regex)) matches.push({i,at:m.index,len:m[0].length});
+    });
+  }
+  cursor=Math.min(cursor,Math.max(0,matches.length-1));
+  counter.textContent=query.value ? (matches.length?cursor+1:0)+' / '+matches.length : '';
+  one.disabled=all.disabled=!matches.length;
+  rows.forEach((row,i)=>row.classList.toggle('found',matches[cursor]?.i===i));
+  if (CSS.highlights && typeof Highlight!=='undefined') {
+    const ranges=[];
+    for(const {i,at,len} of matches){
+      const node=rows[i].querySelector('.tx').firstChild;
+      if(node?.nodeType!==3 || node.length<at+len) continue;
+      const r=new Range();
+      r.setStart(node,at);r.setEnd(node,at+len);ranges.push(r);
+    }
+    CSS.highlights.set('hits',new Highlight(...ranges));
+    CSS.highlights.set('current',new Highlight(...ranges.slice(cursor,cursor+1)));
+  }
+}
+function navigate(step){
+  if(matches.length) cursor=(cursor+step+matches.length)%matches.length;
+  mark();
+  if(matches.length){
+    const {i,at}=matches[cursor];
+    selectRow(i,at);
+    rows[i].scrollIntoView({block:'nearest'});
+  }
+}
+query.oninput=()=>{cursor=0;mark();navigate(0)};
+query.onkeydown=e=>{if(e.key==='Enter')navigate(e.shiftKey?-1:1)};
+function substitute(every){
+  for(const {i,at,len} of (every?matches.slice().reverse():[matches[cursor]])){
+    const s=SEGS[i];
+    s.text=s.text.slice(0,at)+replacement.value+s.text.slice(at+len);
+  }
+  commit(selected);
+  navigate(0);
+}
+function splitLine(){
+  const s=SEGS[selected], left=s.text.slice(0,caret).trimEnd(), right=s.text.slice(caret).trimStart();
+  const t=Math.round((s.start+(s.end-s.start)*caret/s.text.length)*1000)/1000;
+  if(!left || !right || t<=s.start || t>=s.end) return;
+  SEGS.splice(selected,1,{...s,end:t,text:left},{...s,start:t,text:right});
+  commit(selected+1);
+}
+function mergeLine(){
+  const a=SEGS[selected], b=SEGS[selected+1];
+  if(a.spk!==b.spk && !confirm(LABELS.confirm))return;
+  SEGS.splice(selected,2,{...a,end:Math.max(a.end,b.end),text:a.text.trimEnd()+' '+b.text.trimStart()});
+  commit(selected);
+}
+function commit(index){
+  structured=true;
+  renderTranscript();
+  selectRow(index);
+  rows[index].scrollIntoView({block:'nearest'});
+  saveDraft();
+}
+function snapshot(){
+  return JSON.stringify({speakers:SPEAKERS,rows:structured?SEGS:null,
+    changes:structured?{}:changes,name:nameInput.value,include:include.checked});
+}
+const original=initialRows;
+const historyStack=[snapshot()];
+let step=0;
+function historyButtons(){
+  undo.disabled=!step;
+  redo.disabled=step===historyStack.length-1;
+}
+function remember(){
+  const state=snapshot();
+  if(historyStack[step]===state)return;
+  historyStack.splice(++step,Infinity,state);
+  // Bound memory for long transcripts as well as action count.
+  let size=historyStack.reduce((n,value)=>n+value.length,0);
+  while(historyStack.length>2 && (historyStack.length>40 || size>8000000)){
+    size-=historyStack.shift().length;step--;
+  }
+  historyButtons();
+}
+function restore(delta){
+  if(!historyStack[step+delta])return;
+  step+=delta;
+  const state=JSON.parse(historyStack[step]);
+  changes=state.changes;
+  structured=!!state.rows;
+  SEGS.length=0;
+  (state.rows||original).forEach((s,i)=>SEGS.push({...s,...changes[i]}));
+  SPEAKERS.splice(0,SPEAKERS.length,...state.speakers);
+  nameInput.value=state.name;
+  include.checked=state.include;
+  render();
+  historyButtons();
+  saveDraft(false);
+}
+document.addEventListener('keydown',e=>{
+  if(!(e.ctrlKey||e.metaKey)||[query,replacement].includes(e.target))return;
+  if(e.code==='KeyZ'||e.code==='KeyY'){
+    e.preventDefault();restore(e.shiftKey||e.code==='KeyY'?1:-1);
+  }
+});
+historyButtons();
+render();

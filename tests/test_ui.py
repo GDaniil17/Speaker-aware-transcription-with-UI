@@ -24,7 +24,8 @@ def _run(monkeypatch, basic: bool = False) -> AppTest:
 
 def test_page_renders_in_english(monkeypatch):
     app = _run(monkeypatch)
-    assert "Speaker-aware transcription" in app.title[0].value
+    assert "Studio" in app.title[0].value
+    assert app.sidebar.selectbox(key="preset").value == "Custom"
     transcribe = next(b for b in app.button if "Transcribe" in b.label)
     assert transcribe.disabled  # nothing to transcribe yet
 
@@ -33,7 +34,7 @@ def test_switching_to_russian_translates_the_page(monkeypatch):
     app = _run(monkeypatch)
     app.sidebar.selectbox(key="ui_language").set_value("RU").run()
     assert not app.exception, app.exception
-    assert "Расшифровка с разделением говорящих" in app.title[0].value
+    assert app.sidebar.selectbox(key="preset").label == "Пресет"
 
 
 def test_basic_mode_offers_whisper_only(monkeypatch):
@@ -60,6 +61,14 @@ def test_gigaam_offers_a_version_choice(monkeypatch):
     assert v4_models.value == "gigaam-v4-rnnt"
     assert len(v4_models.options) == 2
 
+    version.set_value("multilingual-v2").run()
+    assert not app.exception, app.exception
+    ml_models = app.sidebar.selectbox(key="model_gigaam_multilingual-v2")
+    assert ml_models.options == ["gigaam-multilingual-v2-rnnt"]
+    languages = app.sidebar.selectbox(key="language_gigaam_EN").options
+    assert len(languages) == 22 and "Kazakh (kk)" in languages  # 21 + auto
+
+    version = app.sidebar.radio(key="gigaam_version")
     version.set_value("v3").run()
     assert version.value == "v3"
     v3_models = app.sidebar.selectbox(key="model_gigaam_v3")
@@ -70,3 +79,52 @@ def test_gigaam_offers_a_version_choice(monkeypatch):
     assert not app.exception, app.exception
     v2_models = app.sidebar.selectbox(key="model_gigaam_v2")
     assert v2_models.options == ["gigaam-v2-rnnt", "gigaam-v2-ctc"]
+
+
+def test_presets_change_live_controls(monkeypatch):
+    app = _run(monkeypatch)
+    for name, maximum in [("Interview", 2), ("Meeting", 8)]:
+        app.sidebar.selectbox(key="preset").set_value(name).run()
+        assert not app.exception
+        assert app.sidebar.toggle(key="diarize").value
+        assert app.sidebar.number_input(key="min_speakers").value == 2
+        assert app.sidebar.number_input(key="max_speakers").value == maximum
+        assert app.sidebar.selectbox(key="silence_filter").value == "silero"
+    app.sidebar.number_input(key="max_speakers").set_value(4).run()
+    assert app.sidebar.selectbox(key="preset").value == "Custom"
+    app.sidebar.selectbox(key="preset").set_value("Lecture").run()
+    assert not app.sidebar.toggle(key="diarize").value
+    assert app.sidebar.selectbox(key="silence_filter").value == "silero"
+
+
+def test_long_waveform_keeps_tail_and_bounds_size():
+    from io import BytesIO
+
+    import numpy as np
+
+    from speaker_transcribe.ui.waveform import MAX_PEAKS, _peaks
+
+    data = np.zeros(80 * MAX_PEAKS * 2 + 23, dtype="<i2")
+    data[0] = -32768
+    data[-1] = 16384
+    peaks = _peaks(BytesIO(data.tobytes()))
+    assert len(peaks) <= 2 * MAX_PEAKS
+    assert peaks[0] == 255 and peaks[-1] > 170
+    assert not any(peaks[1:-1])
+    assert _peaks(BytesIO(bytes(160))) == [0]
+
+
+def test_local_multiselect_adds_to_queue_without_duplicates(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPEAKER_LIBRARY", str(tmp_path / "library"))
+    files = [str(tmp_path / name) for name in ("one.wav", "two.mp3", "three.wav")]
+    for path in files:
+        Path(path).touch()
+    app = _run(monkeypatch)
+    app.session_state.browse_dir = str(tmp_path)
+    app.segmented_control[0].set_value("Local path").run()
+    app.text_area(key="picked_paths").set_value(files[0]).run()
+    app.multiselect(key=f"local_files_{tmp_path}").set_value(files).run()
+    app.button(key=f"add_{tmp_path}").click().run()
+    assert not app.exception
+    assert app.text_area(key="picked_paths").value.splitlines() == files
+    assert any("Transcribe · 3" in button.label for button in app.button)

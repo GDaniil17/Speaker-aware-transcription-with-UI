@@ -82,25 +82,6 @@ class Media:
         return self.ext in VIDEO_EXTS
 
 
-def remember_media(kind: str, payload: bytes | str, name: str) -> None:
-    """Keep the recording of a finished run for the player."""
-    st.session_state.media_source = (kind, payload, name)
-
-
-def current_media() -> Media | None:
-    """The recording of the last run, or None when there is none (or it is gone)."""
-    src = st.session_state.get("media_source")
-    if not src:
-        return None
-    kind, payload, name = src
-    if kind == "bytes":
-        return Media(kind, payload, name, len(payload))
-    try:
-        return Media(kind, payload, name, Path(payload).stat().st_size)
-    except OSError:
-        return None
-
-
 def clear_static_previews(keep: str = "") -> None:
     """Drop served preview files so the static dir doesn't grow.
 
@@ -128,7 +109,7 @@ def clear_static_previews_once() -> bool:
 def _preview_key(media: Media) -> str:
     """Content-keyed id for the media's preview files."""
     if media.kind == "bytes":
-        ident = f"{media.name}:{media.size}"
+        return hashlib.sha256(media.payload).hexdigest()[:24]
     else:
         p = Path(media.payload)
         stat = p.stat()
@@ -241,23 +222,51 @@ def _encode_mp3(source: Path | bytes, ext: str, target: Path) -> None:
         part.unlink(missing_ok=True)
 
 
-def mp3_fallback_url(media: Media) -> str | None:
-    """URL of an MP3 copy of the audio, for video browsers may not decode.
+def _copy_audio(source: Path, target: Path) -> bool:
+    """Remux AAC into an audio-only MP4, preserving timestamps without re-encoding."""
+    with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+        part = Path(tmp) / "audio.mp4"
+        try:
+            cmd = [
+                get_ffmpeg(),
+                "-nostdin",
+                "-v",
+                "error",
+                "-i",
+                str(source),
+                "-map",
+                "0:a:0",
+                "-c:a",
+                "copy",
+                "-movflags",
+                "+faststart",
+                str(part),
+            ]
+            subprocess.run(cmd, check=True, capture_output=True, timeout=60)
+            if not part.stat().st_size:
+                return False
+            part.replace(target)
+            return True
+        except (OSError, RuntimeError, subprocess.SubprocessError):
+            return False
 
-    H.264/VP8/VP9/AV1 in mp4/webm/mov play everywhere and get none. Anything
-    else (HEVC from iPhones and macOS screen recordings, mkv, avi, ...) gets an
-    MP3 encoded in the background (~10 s per hour of audio); the player switches
-    to it if the browser reports a decode error. Needs static file serving.
-    """
+
+def audio_fallback_urls(media: Media) -> tuple[str | None, str | None]:
+    """Return a fast MKV audio copy if available and a compatible MP3 backup."""
     if not static_serving_works():
-        return None
+        return None, None
     try:
         key = _preview_key(media)
         target = STATIC_DIR / f"preview_{key}.mp3"
         url = f"app/static/{target.name}"
         clear_static_previews(keep=target.name)  # other media's previews
-        if target.exists():
-            return url
+        if target.is_file() and target.stat().st_size:
+            return None, url
+        quick = None
+        if media.ext == ".mkv" and media.kind == "path":
+            audio = target.with_suffix(".audio.mp4")
+            if audio.exists() or _copy_audio(Path(media.payload), audio):
+                quick = f"app/static/{audio.name}"
         if media.kind == "bytes":
             # A directory rather than NamedTemporaryFile: Windows will not let
             # ffmpeg open a file this process still holds open.
@@ -270,14 +279,14 @@ def mp3_fallback_url(media: Media) -> str | None:
             codec = _video_codec(Path(media.payload))
             source = Path(media.payload)
     except OSError:
-        return None
+        return None, None
     if media.ext in _UNIVERSAL_VIDEO_EXTS and codec in _UNIVERSAL_VIDEO_CODECS:
-        return None
+        return None, None
 
     jobs = _mp3_jobs()
     with jobs["lock"]:
         if key in jobs["running"]:
-            return url
+            return quick, url
         jobs["running"].add(key)
 
     def work() -> None:
@@ -289,11 +298,22 @@ def mp3_fallback_url(media: Media) -> str | None:
                 jobs["running"].discard(key)
 
     threading.Thread(target=work, name=f"mp3-preview-{key}", daemon=True).start()
-    return url
+    return quick, url
 
 
 def player_src(media: Media) -> str | None:
     """`data:` URI when small enough to inline, else an `app/static/...` URL."""
+    if media.size > 12 * 1024 * 1024 and static_serving_works():
+        if media.size > MAX_STATIC_PREVIEW_BYTES:
+            # Very large video and lossless files get a seekable audio proxy.
+            target = STATIC_DIR / f"preview_{_preview_key(media)}.mp3"
+            if not target.exists():
+                source = Path(media.payload) if media.kind == "path" else media.payload
+                _encode_mp3(source, media.ext, target)
+            if target.exists() and target.stat().st_size <= MAX_STATIC_PREVIEW_BYTES:
+                return f"app/static/{target.name}"
+            return None
+        return _static_media_url(media)
     if media.size <= MAX_INLINE_BYTES:
         try:
             data = media.payload if media.kind == "bytes" else Path(media.payload).read_bytes()

@@ -142,9 +142,8 @@ def show_token_needed() -> None:
     )
 
 
-def show_last_run() -> None:
+def show_last_run(timeline: dict | None) -> None:
     """The step timings of the previous run, collapsed."""
-    timeline = st.session_state.get("run_timeline")
     if not timeline:
         return
     with st.status(
@@ -159,6 +158,7 @@ def show_last_run() -> None:
 
 def run_with_progress(settings: Settings) -> list[TranscriptSegment] | None:
     """Run the pipeline, showing live progress. Returns None when it failed."""
+    st.session_state.pop("run_error", None)
     run_started = time.monotonic()
     status = st.status(tr("Working…"), expanded=True)
     live = _LiveStatus(status, st.empty())
@@ -188,6 +188,7 @@ def run_with_progress(settings: Settings) -> list[TranscriptSegment] | None:
             state="error",
         )
         st.session_state.pop("run_timeline", None)
+        st.session_state.run_error = str(exc) or type(exc).__name__
         if isinstance(exc, RuntimeError):
             st.error(f"⚠️ {exc}")
         else:

@@ -132,19 +132,43 @@ def test_gigaam_versions_and_language_coverage():
     engine = catalog.ENGINES["gigaam"]
     from speaker_transcribe.gigaam_v4 import MODEL_FILES
 
-    assert engine.languages == {"ru": "Russian", "en": "English"}
+    assert engine.languages == catalog.GIGAAM_MULTILINGUAL_V2_LANGUAGES
+    assert len(engine.languages) == 21
     assert set(engine.models) == set(catalog.GIGAAM_FILES) | set(MODEL_FILES)
     assert next(iter(engine.models)) == "gigaam-v4-rnnt"  # the default
     for model in engine.models:
         assert catalog.gigaam_version(model) in catalog.GIGAAM_VERSIONS
+        # Every model's languages appear in the engine-wide list.
+        assert catalog.gigaam_languages(model).items() <= engine.languages.items()
         if model in MODEL_FILES:
-            assert catalog.gigaam_languages(model) == engine.languages
+            expected = (
+                catalog.GIGAAM_MULTILINGUAL_V2_LANGUAGES
+                if "multilingual" in model
+                else {"ru": "Russian", "en": "English"}
+            )
+            assert catalog.gigaam_languages(model) == expected
         else:
             assert catalog.gigaam_languages(model) == {"ru": "Russian"}
             assert (
                 catalog.gigaam_repo_for(model)
                 == catalog.GIGAAM_REPOS[catalog.gigaam_version(model)]
             )
+
+
+def test_multilingual_v2_version_and_sdk_name():
+    from speaker_transcribe import gigaam_v4
+
+    model = "gigaam-multilingual-v2-rnnt"
+    assert catalog.gigaam_version(model) == "multilingual-v2"
+    assert catalog.gigaam_version("gigaam-v3-e2e-rnnt") == "v3"
+    assert gigaam_v4.sdk_name(model) == "multilingual_v2_rnnt"
+    assert gigaam_v4.sdk_name("gigaam-v4-ctc") == "v4_ctc"
+    # The SDK fetches these names from its CDN for dual-tokenizer models.
+    assert gigaam_v4.MODEL_FILES[model] == [
+        "multilingual_v2_rnnt.ckpt",
+        "multilingual_v2_rnnt_raw_tokenizer.model",
+        "multilingual_v2_rnnt_e2e_tokenizer.model",
+    ]
 
 
 @pytest.mark.parametrize("model", list(catalog.GIGAAM_FILES))

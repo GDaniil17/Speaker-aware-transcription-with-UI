@@ -174,6 +174,7 @@ def run_with_fallback(
     log: Callable[[str], None] | None = None,
     whole_file_first: bool = True,
     skip_failed: bool = True,
+    regions: Sequence[tuple[float, float]] | None = None,
 ) -> list[T]:
     """Transcribe `total` seconds of audio, cutting it smaller whenever it stalls.
 
@@ -194,13 +195,14 @@ def run_with_fallback(
 
     levels = levels_for(ladder, whole_file_first)
     done: list[T] = []
-    pending: list[tuple[float, float]] = [(0.0, float(total))]
+    pending = [(0.0, float(total))] if regions is None else list(regions)
     first_error: BaseException | None = None
 
     for level, size in enumerate(levels):
         if size is not None:
             say(f"Transcribing {describe_regions(pending)} in {format_chunk_size(size)} chunks…")
-        units = _units_for(pending, size)
+        # Treat detected speech spans as chunks even on the first attempt.
+        units = _units_for(pending, total if regions is not None and size is None else size)
         failed: list[tuple[float, float]] = []
         level_errors: list[BaseException] = []
 

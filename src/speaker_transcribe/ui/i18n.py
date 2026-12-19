@@ -10,6 +10,63 @@ from __future__ import annotations
 import streamlit as st
 
 RU: dict[str, str] = {
+    "Interface and export": "Интерфейс и экспорт",
+    "Computing": "Вычисления",
+    "Speaker count": "Число говорящих",
+    "Custom": "Вручную",
+    "Sets speakers and silence filtering for the next run.": (
+        "Задаёт число говорящих и фильтр тишины для следующей обработки."
+    ),
+    "Focus mode": "Режим фокуса",
+    "Preset": "Пресет",
+    "Interview": "Интервью",
+    "Meeting": "Совещание",
+    "Lecture": "Лекция",
+    "Newest first": "Сначала новые",
+    "By name": "По названию",
+    "Longest first": "Сначала длинные",
+    "Sort": "Сортировка",
+    "Today": "Сегодня",
+    "Media on disk": "На диске",
+    "Clear history": "Очистить историю",
+    "Delete all recordings, transcripts and edits permanently?": (
+        "Удалить все записи, расшифровки и правки безвозвратно?"
+    ),
+    "Delete all": "Удалить всё",
+    "Recording title": "Название записи",
+    "Rename": "Переименовать",
+    "Find in recording": "Поиск в записи",
+    "Replace": "Заменить",
+    "Replace with": "Заменить на",
+    "Replace all": "Заменить всё",
+    "Undo": "Отменить",
+    "Redo": "Повторить",
+    "Split at cursor": "Разделить у курсора",
+    "Merge with next": "Объединить со следующей",
+    "Split time is approximate.": "Таймкод разделения примерный.",
+    "Different speakers. Keep the first speaker?": "Разные говорящие. Оставить первого?",
+    "Shared formats": "Общие форматы",
+    "Select all": "Выбрать все",
+    "Clear selection": "Снять выбор",
+    "Changing the shared formats resets individual choices.": (
+        "Изменение общих форматов сбросит индивидуальный выбор."
+    ),
+    "Individual formats": "Форматы отдельных записей",
+    "Reset individual choices": "Сбросить индивидуальный выбор",
+    "Customize ZIP": "Выбирать состав ZIP",
+    "Choose recordings and formats before downloading.": "Выбор записей и форматов для ZIP.",
+    "Search recordings": "Поиск по записям",
+    "Name or transcript": "Название или текст",
+    "Matches": "Найдено",
+    "No matches. Try another query.": "Ничего не найдено. Измените запрос.",
+    "Configure ZIP": "Собрать ZIP",
+    "Archive settings": "Состав архива",
+    "Include recordings": "Записи для выгрузки",
+    "Choose one or more formats per recording.": "Выберите форматы отдельно для каждой записи.",
+    "Select at least one recording.": "Выберите хотя бы одну запись.",
+    "Choose a format for each recording.": "Выберите формат для каждой записи.",
+    "Download ZIP": "Скачать ZIP",
+    "Files in ZIP": "Файлов в ZIP",
     "Settings": "Настройки",
     "Engine": "Движок",
     "Model": "Модель",
@@ -51,8 +108,37 @@ RU: dict[str, str] = {
     "Hallucination silence guard": "Защита от текста на тишине",
     "Silence guard threshold (s)": "Порог защиты (с)",
     "Batch size": "Размер пакета",
-    "Upload file": "Загрузить файл",
-    "Local path": "Файл на компьютере",
+    "Upload files": "Загрузить файлы",
+    "Add recordings": "Добавить записи",
+    "Files in queue": "Файлов в очереди",
+    "One settings preset for all files.": "Настройки слева применятся ко всей очереди.",
+    "Recordings": "Записи",
+    "Lines": "Реплик",
+    "No speech": "Нет речи",
+    "Retry": "Повторить обработку",
+    "Remove recording": "Убрать запись",
+    "Remove": "Убрать",
+    "Delete the local copy, transcript and edits permanently?": (
+        "Удалить локальную копию, расшифровку и правки навсегда?"
+    ),
+    "Export name": "Имя выгрузки",
+    "Processing interrupted": "Обработка прервана",
+    "Could not save recording": "Не удалось сохранить запись",
+    "Saving…": "Сохранение…",
+    "Saved locally": "Сохранено на диске",
+    "Download all · ZIP": "Скачать всё · ZIP",
+    "Cannot save edits. Download before switching files.": (
+        "Не удалось сохранить правки. Скачайте результат до переключения."
+    ),
+    "Off": "Выключено",
+    "Skip silence before transcription": "Фильтр тишины перед распознаванием",
+    "Keep original timestamps. GigaAM VAD downloads once.": (
+        "Таймкоды сохраняются. Модель GigaAM VAD скачивается один раз."
+    ),
+    "Local path": "Файлы на компьютере",
+    "Local files, one path per line": "Пути к файлам, по одному на строку",
+    "Check file path and format": "Проверьте путь и формат файла",
+    "Add selected": "Добавить выбранные",
     "Audio or video file": "Аудио или видео",
     "Browse files on this machine": "Выбрать файл на компьютере",
     "Path to an existing file on this machine": "Путь к файлу на этом компьютере",
@@ -185,10 +271,18 @@ RU: dict[str, str] = {
     "Best choice for Russian on CPU: fast ONNX model, no PyTorch needed.": (
         "Удобный выбор для русской речи на процессоре: быстрая ONNX-модель."
     ),
+    "Kazakh, Uzbek, Georgian and other CIS languages, plus major European ones.": (
+        "Казахский, узбекский, грузинский и другие языки СНГ, а также основные европейские."
+    ),
     # GigaAM version and model picker
     "GigaAM version": "Версия GigaAM",
-    "v4 supports Russian and English with punctuation and capitals (PyTorch).": (
-        "v4 поддерживает русский и английский, пунктуацию и заглавные буквы (PyTorch)."
+    "v4 supports Russian and English, Multilingual-v2 supports 21 languages; "
+    "both add punctuation and capitals (PyTorch).": (
+        "v4 поддерживает русский и английский, Multilingual-v2 — 21 язык; "
+        "обе расставляют пунктуацию и заглавные буквы (PyTorch)."
+    ),
+    "21 languages, auto-detected · punctuation and capitals, RNN-T decoder": (
+        "21 язык, определяется автоматически · с пунктуацией и заглавными буквами, декодер RNN-T"
     ),
     "Russian / English · punctuation and capitals, RNN-T decoder": (
         "Русский / английский · с пунктуацией и заглавными буквами, декодер RNN-T"
@@ -221,12 +315,11 @@ RU: dict[str, str] = {
     "Jump to": "Перейти к",
     "Speaker labels": "Имена говорящих",
     "Include speaker names in the downloaded file": "Добавить имена говорящих в скачанный файл",
-    "This browser can't play this video format. Preparing an MP3 preview of the audio…": (
-        "Браузер не может воспроизвести этот формат видео. Готовим MP3 со звуком…"
+    "Preparing audio preview…": "Подготовка аудио…",
+    "Audio only · Video format unsupported in this browser.": (
+        "Только звук · Браузер не поддерживает формат видео."
     ),
-    "This browser can't play this video format, so an MP3 of its audio plays instead.": (
-        "Браузер не может воспроизвести этот формат видео, поэтому играет MP3 со звуком."
-    ),
+    "Audio preview unavailable.": "Аудиопревью недоступно.",
     "No preview for media over 150 MB: this server doesn't serve static files. "
     "Restart the app so it picks up enableStaticServing from .streamlit/config.toml.": (
         "Нет предпросмотра для файлов больше 150 МБ: сервер не раздаёт статические файлы. "
@@ -270,6 +363,7 @@ def progress_text(message: str) -> str:
     if not is_russian():
         return message
     prefixes = {
+        "Detecting speech": "Поиск речи",
         "Preparing audio": "Подготовка аудио",
         "Loading diarization model (local copy)": "Загрузка модели говорящих (локальная копия)",
         "Downloading diarization model": "Скачивание модели говорящих",

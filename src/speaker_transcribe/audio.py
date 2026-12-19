@@ -28,8 +28,9 @@ def prepare_audio(
     out_path: str | Path,
     start: float = 0.0,
     duration: float | None = None,
+    keep_channels: bool = False,
 ) -> Path:
-    """Convert any audio/video file to mono 16 kHz s16 WAV, optionally a slice."""
+    """Convert any audio/video file to 16 kHz s16 WAV (mono unless keep_channels)."""
     input_path = Path(input_path)
     if not input_path.exists():
         raise FileNotFoundError(f"Input file not found: {input_path}")
@@ -46,8 +47,7 @@ def prepare_audio(
         "-i",
         str(input_path),
         "-vn",
-        "-ac",
-        "1",
+        *([] if keep_channels else ["-ac", "1"]),
         "-ar",
         "16000",
         "-sample_fmt",

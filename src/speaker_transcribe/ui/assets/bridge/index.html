@@ -1,0 +1,29 @@
+<!doctype html><meta charset="utf-8">
+<style>body{margin:0}iframe{display:block;width:100%;border:0}</style>
+<iframe title="Transcript"></iframe>
+<script>
+const frame = document.querySelector('iframe');
+const send = (type, data) => parent.postMessage({isStreamlitMessage:true,type:'streamlit:'+type,...data}, '*');
+let current;
+addEventListener('message', ({source,data}) => {
+  if (source === frame.contentWindow && data.type === 'edit') {
+    send('setComponentValue', {value:data.value, dataType:'json'});
+  }
+  if (source !== parent || data.type !== 'streamlit:render') return;
+  const args = data.args;
+  if (current !== args.identity) {
+    if (!args.page) {
+      send('setComponentValue', {value:{reload:true},dataType:'json'});
+      return;
+    }
+    current = args.identity;
+    frame.height = args.height;
+    const base = new URL('../../', location.href);
+    frame.srcdoc = args.page.replace('<head>', '<head><base href="' + base.href + '">');
+    send('setFrameHeight', {height:args.height});
+  } else {
+    frame.contentWindow.postMessage({type:'ack',rev:args.rev,failed:args.failed},'*');
+  }
+});
+send('componentReady', {apiVersion:1});
+</script>

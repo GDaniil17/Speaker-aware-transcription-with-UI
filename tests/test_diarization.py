@@ -55,6 +55,30 @@ def test_pipeline_uses_one_waveform_and_preserves_speaker_output(monkeypatch, tm
         assert calls[0] is calls[1]
 
 
+def test_pipeline_is_loaded_once_for_many_files(monkeypatch, tmp_path):
+    loads = []
+
+    class Pipeline:
+        @staticmethod
+        def from_pretrained(path):
+            loads.append(path)
+            return Pipeline()
+
+        def to(self, device):
+            pass
+
+        def __call__(self, audio, **kwargs):
+            return SimpleNamespace(speaker_diarization=[])
+
+    monkeypatch.setattr("pyannote.audio.Pipeline", Pipeline)
+    monkeypatch.setattr(diarization, "local_repo_snapshot", lambda _: tmp_path)
+    monkeypatch.setattr(diarization, "read_wav_samples", lambda _: np.zeros(3, np.float32))
+    settings = Settings(diarization_device="cpu")
+    for name in ("a.wav", "b.wav", "c.wav"):
+        diarization.diarize(tmp_path / name, settings, None)
+    assert loads == [tmp_path]
+
+
 def _fake_diarization_pipeline(batch_size):
     import torch
     from pyannote.audio import Audio

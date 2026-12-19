@@ -227,6 +227,32 @@ SENSEVOICE_LANGUAGES: dict[str, str] = {
 }
 
 GIGAAM_LANGUAGES: dict[str, str] = {"ru": "Russian", "en": "English"}
+# GigaAM Multilingual-v2: the 21 language tags its checkpoint config accepts
+# (cfg.language_conditioning.languages). Any other tag raises in the SDK, so
+# "auto" (no tag) is the only other choice.
+GIGAAM_MULTILINGUAL_V2_LANGUAGES: dict[str, str] = {
+    "ru": "Russian",
+    "en": "English",
+    "kk": "Kazakh",
+    "ky": "Kyrgyz",
+    "uz": "Uzbek",
+    "be": "Belarusian",
+    "fr": "French",
+    "es": "Spanish",
+    "ba": "Bashkir",
+    "ka": "Georgian",
+    "hy": "Armenian",
+    "ro": "Romanian",
+    "tk": "Turkmen",
+    "az": "Azerbaijani",
+    "tg": "Tajik",
+    "de": "German",
+    "it": "Italian",
+    "nl": "Dutch",
+    "pl": "Polish",
+    "pt": "Portuguese",
+    "tt": "Tatar",
+}
 
 PARAKEET_MODEL = "parakeet-tdt-0.6b-v3"
 QWEN3_ASR_MODEL = "Qwen3-ASR-1.7B"
@@ -257,16 +283,21 @@ VAD_REPO = "istupakov/silero-vad-onnx"
 VAD_FILES = ["config.json", "silero_vad.onnx"]
 ONNX_QUANTIZATION = "int8"
 
-# GigaAM v4 uses the official PyTorch backend; v2/v3 use onnx-asr.
-# The first model is the default. v4 uses its punctuated e2e head.
+# GigaAM v4 and Multilingual-v2 use the official PyTorch backend (one shared,
+# optimized path); v2/v3 use onnx-asr. The first model is the default. The
+# PyTorch models use their punctuated e2e head.
 GIGAAM_VERSIONS: dict[str, str] = {
     "v4": "GigaAM v4",
+    "multilingual-v2": "GigaAM Multilingual-v2",
     "v3": "GigaAM v3",
     "v2": "GigaAM v2",
 }
 GIGAAM_MODELS: dict[str, str] = {
     "gigaam-v4-rnnt": "Russian / English · punctuation and capitals, RNN-T decoder",
     "gigaam-v4-ctc": "Russian / English · punctuation and capitals, CTC decoder",
+    "gigaam-multilingual-v2-rnnt": (
+        "21 languages, auto-detected · punctuation and capitals, RNN-T decoder"
+    ),
     "gigaam-v3-e2e-rnnt": "Russian · punctuation and capitals, RNN-T decoder, best accuracy",
     "gigaam-v3-e2e-ctc": "Russian · punctuation and capitals, CTC decoder, slightly faster",
     "gigaam-v3-rnnt": "Russian · lowercase, no punctuation, RNN-T decoder",
@@ -340,10 +371,12 @@ ENGINES: dict[str, Engine] = {
     "gigaam": Engine(
         key="gigaam",
         label="GigaAM (Sber)",
-        description="GigaAM v4 · Russian / English (PyTorch); "
-        "v3 / v2 · Russian (ONNX). v4 and v3 e2e add punctuation and capitals.",
+        description="GigaAM v4 · Russian / English, Multilingual-v2 · 21 languages "
+        "(PyTorch); v3 / v2 · Russian (ONNX). All but plain v3 / v2 add punctuation "
+        "and capitals.",
         models=GIGAAM_MODELS,
-        languages=GIGAAM_LANGUAGES,
+        # Every language some GigaAM model supports; gigaam_languages(model) narrows it.
+        languages=GIGAAM_MULTILINGUAL_V2_LANGUAGES,
         install_extra="",  # onnx-asr is a core dependency
     ),
 }
@@ -366,7 +399,7 @@ ENGINE_LANGUAGE_LISTS: dict[str, dict[str, str]] = {
     "parakeet": PARAKEET_LANGUAGES,
     "qwen3-asr": QWEN3_ASR_LANGUAGES,
     "sensevoice": SENSEVOICE_LANGUAGES,
-    "gigaam": GIGAAM_LANGUAGES,
+    "gigaam": GIGAAM_MULTILINGUAL_V2_LANGUAGES,
 }
 
 # Per-hardware picks. Each entry: (engine label, recommended model, why).
@@ -387,6 +420,11 @@ MODEL_GUIDANCE: dict[str, list[tuple[str, str, str]]] = {
             "Qwen3-ASR-1.7B",
             "Strong accuracy across 30 languages; the heaviest, wants GPU VRAM.",
         ),
+        (
+            "GigaAM Multilingual-v2",
+            "gigaam-multilingual-v2-rnnt",
+            "Kazakh, Uzbek, Georgian and other CIS languages, plus major European ones.",
+        ),
     ],
     "mlx": [
         ("Whisper (MLX)", "large-v3-turbo", "Near-large quality at high speed on the Apple GPU."),
@@ -404,6 +442,11 @@ MODEL_GUIDANCE: dict[str, list[tuple[str, str, str]]] = {
             "GigaAM v3",
             "gigaam-v3-e2e-rnnt",
             "Russian audio with punctuation, very fast on the CPU cores.",
+        ),
+        (
+            "GigaAM Multilingual-v2",
+            "gigaam-multilingual-v2-rnnt",
+            "Kazakh, Uzbek, Georgian and other CIS languages, plus major European ones.",
         ),
     ],
     "cpu": [
@@ -426,6 +469,11 @@ MODEL_GUIDANCE: dict[str, list[tuple[str, str, str]]] = {
             "GigaAM v3",
             "gigaam-v3-e2e-rnnt",
             "Best choice for Russian on CPU: fast ONNX model, no PyTorch needed.",
+        ),
+        (
+            "GigaAM Multilingual-v2",
+            "gigaam-multilingual-v2-rnnt",
+            "Kazakh, Uzbek, Georgian and other CIS languages, plus major European ones.",
         ),
     ],
 }
@@ -454,8 +502,9 @@ def whisper_repo_for(model: str, backend: str) -> str | None:
 
 
 def gigaam_version(model: str) -> str:
-    """'v3' for gigaam-v3-e2e-rnnt and the like."""
-    return model.split("-")[1]
+    """'v3' for gigaam-v3-e2e-rnnt, 'multilingual-v2' for gigaam-multilingual-v2-rnnt."""
+    parts = model.split("-")
+    return "-".join(parts[1:3]) if parts[1] == "multilingual" else parts[1]
 
 
 def gigaam_repo_for(model: str) -> str:
@@ -464,5 +513,8 @@ def gigaam_repo_for(model: str) -> str:
 
 
 def gigaam_languages(model: str) -> dict[str, str]:
-    """v4 supports Russian and English; older versions support Russian only."""
-    return GIGAAM_LANGUAGES if gigaam_version(model) == "v4" else {"ru": "Russian"}
+    """Multilingual-v2: 21 languages; v4: Russian and English; older: Russian only."""
+    version = gigaam_version(model)
+    if version == "multilingual-v2":
+        return GIGAAM_MULTILINGUAL_V2_LANGUAGES
+    return GIGAAM_LANGUAGES if version == "v4" else {"ru": "Russian"}
