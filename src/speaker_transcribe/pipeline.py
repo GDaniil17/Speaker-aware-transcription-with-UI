@@ -196,7 +196,7 @@ def asr_runs_on_cpu(settings: Settings) -> bool:
         from speaker_transcribe.runtime import parakeet_backend
 
         return parakeet_backend() == "onnx"
-    return settings.engine in ("gigaam", "sensevoice")
+    return settings.engine in ("cohere", "sensevoice")
 
 
 def parallel_diarization_enabled(settings: Settings) -> bool:

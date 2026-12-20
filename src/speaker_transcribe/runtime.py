@@ -7,6 +7,9 @@ import os
 import platform
 import subprocess
 import sys
+from importlib.metadata import PackageNotFoundError, version
+
+from packaging.version import Version
 
 
 def is_apple_silicon() -> bool:
@@ -154,8 +157,13 @@ def parakeet_available() -> bool:
 
 
 def qwen3_asr_available() -> bool:
-    """True when the qwen-asr package is importable."""
-    return importlib.util.find_spec("qwen_asr") is not None
+    """True when Qwen3-ASR and its Transformers major version are installed."""
+    if importlib.util.find_spec("qwen_asr") is None:
+        return False
+    try:
+        return Version(version("transformers")).major == 4
+    except PackageNotFoundError:
+        return False
 
 
 def sensevoice_available() -> bool:
@@ -176,6 +184,11 @@ def engine_available(engine: str) -> bool:
         return parakeet_available()
     if engine == "qwen3-asr":
         return qwen3_asr_available()
+    if engine == "cohere":
+        try:
+            return Version(version("transformers")) >= Version("5.27")
+        except PackageNotFoundError:
+            return False
     if engine == "sensevoice":
         return sensevoice_available()
     if engine == "gigaam":

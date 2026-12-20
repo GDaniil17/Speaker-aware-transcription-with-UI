@@ -14,6 +14,7 @@ from speaker_transcribe.runtime import (
     detect_backend,
     detect_device,
     detect_diarization_device,
+    mps_available,
 )
 
 load_dotenv()
@@ -102,6 +103,8 @@ class Settings:
             raise ValueError("parallel_diarization must be 'auto', 'on' or 'off'")
         if not self.device or not self.compute_type:
             dev, ct = detect_device()
+            if not self.device and self.engine == "cohere" and dev == "cpu" and mps_available():
+                dev = "mps"
             self.device = self.device or dev
             self.compute_type = self.compute_type or ct
         if not self.diarization_device:

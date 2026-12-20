@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 
 from speaker_transcribe import gigaam_v4
 from speaker_transcribe.catalog import (
+    COHERE_FILES,
+    COHERE_MODELS,
     GIGAAM_FILES,
     PARAKEET_ONNX_FILES,
     PARAKEET_REPOS,
@@ -122,6 +124,10 @@ def model_repos(
         return [(PARAKEET_REPOS[backend], None)]
     if engine == "qwen3-asr":
         return [(QWEN3_ASR_REPO, None), (QWEN3_ALIGNER_REPO, None)]
+    if engine == "cohere":
+        if model not in COHERE_MODELS:
+            raise ValueError(f"Unknown Cohere model: {model}")
+        return [(f"CohereLabs/{model}", COHERE_FILES)]
     if engine == "sensevoice":
         return [(SENSEVOICE_REPO, None), (VAD_REPO, VAD_FILES)]
     if engine == "gigaam":

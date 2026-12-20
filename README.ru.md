@@ -265,16 +265,19 @@ FFmpeg строит дорожку по частям. Клик по ней пе�
 | **Whisper** | `tiny` … `large-v3`, `large-v3-turbo`, `distil-*` | 99 языков | уже включён |
 | **Parakeet** (NVIDIA) | `parakeet-tdt-0.6b-v3` | 25 европейских, язык определяет сама | уже включён |
 | **Qwen3-ASR** | `Qwen3-ASR-1.7B` + выравнивание по словам | 30 | уже включён |
+| **Cohere Transcribe 2** | `cohere-transcribe-2.0`, `cohere-transcribe-2.0-nano` | 14, включая японский, есть автоопределение | отдельно (`make install-cohere`) |
 | **SenseVoice** | `SenseVoiceSmall` | китайский, кантонский, английский, японский, корейский | уже включён |
 | **GigaAM v4** (Сбер) | `gigaam-v4-rnnt` (по умолчанию), `gigaam-v4-ctc` | русский, английский | уже включён (PyTorch) |
 | **GigaAM Multilingual-v2** (Сбер) | `gigaam-multilingual-v2-rnnt` | 21 язык (СНГ и Европа), автоопределение | уже включён (PyTorch) |
 | **GigaAM v3** (Сбер) | `gigaam-v3-e2e-rnnt`, `gigaam-v3-e2e-ctc`, `gigaam-v3-rnnt`, `gigaam-v3-ctc` | русский | уже включён |
 | **GigaAM v2** (Сбер) | `gigaam-v2-rnnt`, `gigaam-v2-ctc` | русский | уже включён |
 
-`./run.sh --full` / `run.bat --full` ставит все движки. Если проект установлен
+`./run.sh --full` / `run.bat --full` ставит стандартный набор движков. Если проект установлен
 обычным `uv sync`, то Qwen3-ASR и SenseVoice — дополнительные пакеты: их можно
 поставить командой `uv sync --inexact --extra qwen3-asr --extra sensevoice` или кнопкой
 **Установить движок**, которая появляется в боковой панели для недостающего движка.
+
+Cohere Transcribe 2 требует Transformers 5.27+, а Qwen3-ASR использует Transformers 4.57.6. Для переключения используйте `make install-cohere` или `make install-qwen3-asr`. В интерфейсе выберите движок **Cohere Transcribe 2** и одну из двух моделей. Пример параметров CLI: `--engine cohere --model cohere-transcribe-2.0-nano --language ja`.
 
 | Ваш компьютер | Что выбрать |
 | --- | --- |

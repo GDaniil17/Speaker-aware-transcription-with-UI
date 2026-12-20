@@ -6,7 +6,7 @@ Every engine produces timed text; these helpers turn it into
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 
@@ -139,6 +139,8 @@ def group_words(
     words: list[tuple[float, float, str]],
     gap: float = 0.6,
     max_chars: int = 240,
+    *,
+    join: Callable[[list[str]], str] = join_tokens,
 ) -> Iterator[tuple[float, float, str]]:
     """Merge word/char timestamps into readable segments.
 
@@ -149,7 +151,7 @@ def group_words(
 
     def flush() -> Iterator[tuple[float, float, str]]:
         if cur:
-            yield cur[0][0], cur[-1][1], join_tokens([w[2] for w in cur])
+            yield cur[0][0], cur[-1][1], join([w[2] for w in cur])
 
     for i, w in enumerate(words):
         cur.append(w)

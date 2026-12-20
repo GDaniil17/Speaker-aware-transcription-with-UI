@@ -49,7 +49,7 @@ def build_parser() -> argparse.ArgumentParser:
         default="whisper",
         choices=list(ENGINES),
         help="ASR engine. whisper (default), parakeet (NVIDIA, 25 EU langs), "
-        "qwen3-asr (Qwen3-ASR-1.7B, 30 langs), sensevoice, "
+        "qwen3-asr (Qwen3-ASR-1.7B, 30 langs), cohere (Transcribe 2 and Nano), sensevoice, "
         "gigaam (v4: ru/en, Multilingual-v2: 21 langs, v3/v2: ru). "
         "Some engines need an extra install — see --list-models.",
     )
@@ -218,8 +218,8 @@ def main(argv: list[str] | None = None) -> int:
     model = args.model or (
         DEFAULT_WHISPER_MODEL if args.engine == "whisper" else next(iter(engine.models))
     )
-    if args.engine == "gigaam" and model not in engine.models:
-        print(f"Error: unknown GigaAM model '{model}'. See --list-models.", file=sys.stderr)
+    if args.engine in {"gigaam", "cohere"} and model not in engine.models:
+        print(f"Error: unknown {engine.label} model '{model}'. See --list-models.", file=sys.stderr)
         return 2
 
     language = None if args.language == "auto" else args.language
@@ -272,9 +272,11 @@ def main(argv: list[str] | None = None) -> int:
             if model in gigaam_v4.MODEL_FILES
             else "GigaAM · ONNX (CPU)"
         )
+    elif args.engine == "cohere":
+        runtime = f"{engine.label} · PyTorch ({settings.device})"
+    beam = "" if args.engine == "cohere" else f", beam size {settings.beam_size}"
     print(
-        f"Backend: {runtime}"
-        f", beam size {settings.beam_size}"
+        f"Backend: {runtime}{beam}"
         + (
             f" | Diarization: pyannote · {settings.diarization_device}"
             if settings.diarize

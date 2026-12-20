@@ -254,6 +254,28 @@ GIGAAM_MULTILINGUAL_V2_LANGUAGES: dict[str, str] = {
     "tt": "Tatar",
 }
 
+COHERE_LANGUAGES = {
+    code: WHISPER_LANGUAGES[code]
+    for code in ("ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh")
+}
+COHERE_MODELS = {
+    "cohere-transcribe-2.0": "14 languages · 2B parameters",
+    "cohere-transcribe-2.0-nano": "14 languages · 450M parameters",
+}
+COHERE_FILES = [
+    "alignment_tokenizer/tokenizer.json",
+    "alignment_tokenizer/tokenizer_config.json",
+    "chat_template.jinja",
+    "config.json",
+    "generation_config.json",
+    "model.safetensors",
+    "processor_config.json",
+    "special_tokens_map.json",
+    "tokenizer.json",
+    "tokenizer_config.json",
+]
+
+
 PARAKEET_MODEL = "parakeet-tdt-0.6b-v3"
 QWEN3_ASR_MODEL = "Qwen3-ASR-1.7B"
 SENSEVOICE_MODEL = "SenseVoiceSmall"
@@ -360,6 +382,15 @@ ENGINES: dict[str, Engine] = {
         languages=QWEN3_ASR_LANGUAGES,
         install_extra="qwen3-asr",
     ),
+    "cohere": Engine(
+        key="cohere",
+        label="Cohere Transcribe 2",
+        description="Cohere Transcribe 2 and Nano · 14 languages, automatic language detection "
+        "and native timestamps.",
+        models=COHERE_MODELS,
+        languages=COHERE_LANGUAGES,
+        install_extra="cohere",
+    ),
     "sensevoice": Engine(
         key="sensevoice",
         label="SenseVoice",
@@ -398,6 +429,7 @@ ENGINE_LANGUAGE_LISTS: dict[str, dict[str, str]] = {
     "whisper": WHISPER_LANGUAGES,
     "parakeet": PARAKEET_LANGUAGES,
     "qwen3-asr": QWEN3_ASR_LANGUAGES,
+    "cohere": COHERE_LANGUAGES,
     "sensevoice": SENSEVOICE_LANGUAGES,
     "gigaam": GIGAAM_MULTILINGUAL_V2_LANGUAGES,
 }

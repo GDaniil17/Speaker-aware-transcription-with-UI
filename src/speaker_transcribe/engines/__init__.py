@@ -27,6 +27,8 @@ def transcribe(
         from speaker_transcribe.engines import parakeet as engine
     elif settings.engine == "qwen3-asr":
         from speaker_transcribe.engines import qwen3 as engine
+    elif settings.engine == "cohere":
+        from speaker_transcribe.engines import cohere as engine
     elif settings.engine == "sensevoice":
         from speaker_transcribe.engines import sensevoice as engine
     elif settings.engine == "gigaam":

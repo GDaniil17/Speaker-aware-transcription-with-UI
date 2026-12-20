@@ -166,7 +166,7 @@ def _hardware_options(engine, model):
                 st.caption(tr("This model uses CPU."))
                 selected = "cpu"
             options.update(
-                device=selected if selected.startswith("cuda") else "cpu",
+                device=selected if engine == "cohere" or selected.startswith("cuda") else "cpu",
                 compute_type="float16" if selected.startswith("cuda") else "int8",
                 gigaam_device="mps" if selected == "mps" else "cpu",
                 diarization_device=selected if selected.startswith("cuda") else "cpu",

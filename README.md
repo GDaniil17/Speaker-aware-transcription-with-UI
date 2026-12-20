@@ -250,16 +250,19 @@ Keep static serving enabled for audio previews.
 | **Whisper** | `tiny` … `large-v3`, `large-v3-turbo`, `distil-*` | 99, multilingual | included |
 | **Parakeet** (NVIDIA) | `parakeet-tdt-0.6b-v3` | 25 European, auto-detected | included |
 | **Qwen3-ASR** | `Qwen3-ASR-1.7B` + forced aligner | 30 | included |
+| **Cohere Transcribe 2** | `cohere-transcribe-2.0`, `cohere-transcribe-2.0-nano` | 14 including Japanese, auto-detection available | optional (`make install-cohere`) |
 | **SenseVoice** | `SenseVoiceSmall` | Chinese, Cantonese, English, Japanese, Korean | included |
 | **GigaAM v4** (Sber) | `gigaam-v4-rnnt` (default), `gigaam-v4-ctc` | Russian, English | included (PyTorch) |
 | **GigaAM Multilingual-v2** (Sber) | `gigaam-multilingual-v2-rnnt` | 21 languages (CIS and European), auto-detected | included (PyTorch) |
 | **GigaAM v3** (Sber) | `gigaam-v3-e2e-rnnt`, `gigaam-v3-e2e-ctc`, `gigaam-v3-rnnt`, `gigaam-v3-ctc` | Russian | included |
 | **GigaAM v2** (Sber) | `gigaam-v2-rnnt`, `gigaam-v2-ctc` | Russian | included |
 
-`./run.sh --full` / `run.bat --full` installs every engine. If you set the project
+`./run.sh --full` / `run.bat --full` installs the default full engine set. If you set the project
 up with a plain `uv sync` instead, Qwen3-ASR and SenseVoice are extras: add them with
 `uv sync --inexact --extra qwen3-asr --extra sensevoice`, or with the **Install
 engine** button the sidebar shows for a missing engine.
+
+Cohere Transcribe 2 uses Transformers 5.27+, while Qwen3-ASR pins Transformers 4.57.6. Use `make install-cohere` to select Cohere or `make install-qwen3-asr` to switch back. In the UI choose **Cohere Transcribe 2** and one of its two models. The CLI accepts `--engine cohere --model cohere-transcribe-2.0-nano --language ja`.
 
 | Your hardware | Good picks |
 | --- | --- |

@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 .PHONY: help quickstart setup run cli test lint format check clean docker-up docker-down \
-	install-parakeet install-parakeet-mlx install-qwen3-asr install-sensevoice install-all run-all
+	install-parakeet install-parakeet-mlx install-qwen3-asr install-cohere install-sensevoice install-all run-all
 
 # Shortcuts for macOS and Linux. Windows users: run.bat, or the uv commands in README.md.
 
@@ -14,11 +14,19 @@ EXTRAS   ?=
 # Optional ASR backends to sync, e.g. make run EXTRAS=qwen3-asr
 # Space-separate to enable several, but note they may conflict (see pyproject.toml).
 # Recursively expanded (=) so target-specific EXTRAS (e.g. run-all) reaches setup.
-SYNC_EXTRAS = $(foreach e,$(EXTRAS),--extra $(e))
+SYNC_EXTRAS = $(foreach e,$(sort $(EXTRAS) $(KEEP_EXTRAS)),--extra $(e))
+
+# Qwen3-ASR (Transformers 4.x) and Cohere (5.x) need different tokenizers, and a
+# sync without extras takes Cohere's. While Qwen3-ASR is the installed side, keep
+# it in every sync, or `make run` or `make test` would break it.
+SITE_PACKAGES := $(wildcard .venv/lib/python*/site-packages)
+KEEP_EXTRAS := $(if $(and $(wildcard $(SITE_PACKAGES)/qwen_asr),$(wildcard $(SITE_PACKAGES)/transformers-4.*.dist-info)),qwen3-asr)
+UV_RUN = uv run $(foreach e,$(KEEP_EXTRAS),--extra $(e))
 
 # Every optional engine. Parakeet runs on ONNX without an extra; on Apple Silicon
 # its MLX backend is added because it is light and uses the GPU. NeMo (the CUDA
 # backend, several GB) is left to `make install-parakeet`.
+# Cohere and Qwen3 require different Transformers versions.
 ALL_EXTRAS := qwen3-asr sensevoice
 ifeq ($(shell uname -sm),Darwin arm64)
 ALL_EXTRAS += parakeet-mlx
@@ -47,6 +55,9 @@ install-parakeet-mlx: ## Optional Parakeet backend: MLX, for the Apple Silicon G
 install-qwen3-asr: ## Install the Qwen3-ASR engine
 	uv sync --inexact --extra qwen3-asr
 
+install-cohere: ## Install Cohere Transcribe 2 (both models)
+	uv sync --inexact --extra cohere
+
 install-sensevoice: ## Install the SenseVoice engine
 	uv sync --inexact --extra sensevoice
 
@@ -62,15 +73,15 @@ cli: setup ## Quick fragment test, e.g. make cli FILE=interview.mp3 DURATION=60 
 		--model $(MODEL) --formats $(FORMATS)
 
 test: ## Run unit tests
-	uv run pytest
+	$(UV_RUN) pytest
 
 lint: ## Lint and check formatting with ruff
-	uv run ruff check .
-	uv run ruff format --check .
+	$(UV_RUN) ruff check .
+	$(UV_RUN) ruff format --check .
 
 format: ## Format with ruff
-	uv run ruff check --fix .
-	uv run ruff format .
+	$(UV_RUN) ruff check --fix .
+	$(UV_RUN) ruff format .
 
 check: lint test ## Lint + test
 
