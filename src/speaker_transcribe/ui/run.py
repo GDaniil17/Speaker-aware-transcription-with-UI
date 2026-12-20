@@ -185,6 +185,7 @@ def _execute(pool: WorkerPool, item: Recording, settings: Settings, live: _LiveS
                 settings, progress=live.log, on_progress=live.progress
             )
         candidate.timeline = live.timeline()
+        candidate.timeline["completed_at"] = time.time()
         candidate.save()
         candidate.edit({})
     except Exception as exc:
@@ -205,8 +206,17 @@ def _execute(pool: WorkerPool, item: Recording, settings: Settings, live: _LiveS
     item.__dict__.pop("_summary", None)
 
 
+def is_processing(uid):
+    batch = st.session_state.get("pending_batch")
+    return bool(
+        batch and any(item.uid == uid and not future.done() for item, _, future in batch[2])
+    )
+
+
 def start_batch(items, choices):
     """Stage inputs once, then let the next available worker take the longest file."""
+    if any(is_processing(item.uid) for item in items):
+        return
     ready = []
     for item in items:
         try:
@@ -256,6 +266,7 @@ def watch_batch():
                 continue
             if item.uid not in attached:
                 st.text(item.source.name)
+                st.button(tr("Processing this recording…"), disabled=True, key="busy_" + item.uid)
                 live.attach(st.status(tr("Working…"), expanded=width == 1), st.empty())
                 attached.add(item.uid)
             live.refresh()
@@ -280,5 +291,8 @@ def watch_batch():
         if pending:
             time.sleep(0.3)
     del st.session_state.pending_batch
+    st.session_state.batch_notice = [
+        (r.title or r.source.name, r.error, len(r.segments or [])) for r in items
+    ]
     st.session_state.active = next((r.uid for r in items if r.segments), items[0].uid)
     st.rerun()

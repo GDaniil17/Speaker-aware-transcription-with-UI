@@ -193,7 +193,9 @@ def render_transcript(item):
     _editor(
         key=key,
         on_change=save,
-        identity=item.uid + tr("Speaker") + str((item.timeline or {}).get("total", "")),
+        identity=item.uid
+        + tr("Speaker")
+        + str((item.timeline or {}).get("completed_at", (item.timeline or {}).get("total", ""))),
         page=page,
         rev=item.draft.get("rev"),
         failed=bool(error),

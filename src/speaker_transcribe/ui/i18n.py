@@ -137,6 +137,18 @@ RU: dict[str, str] = {
     "Lines": "Реплик",
     "No speech": "Нет речи",
     "Reprocess with current settings": "Обработать заново с текущими настройками",
+    "Processing this recording…": "Запись обрабатывается…",
+    "Processing failed. Previous transcript kept.": (
+        "Обработка не удалась. Предыдущая расшифровка сохранена."
+    ),
+    "Transcript updated": "Расшифровка обновлена",
+    "Last updated": "Последнее обновление",
+    "Reprocess this recording using the settings on the left.": (
+        "Перезапустить эту запись с настройками слева."
+    ),
+    "The new transcript will appear here. Existing edits will be replaced.": (
+        "Новая расшифровка появится здесь. Текущие правки будут заменены."
+    ),
     "Start reprocessing": "Начать повторную обработку",
     "Current settings replace the transcript and edits on success.": (
         "Применятся настройки слева. После успешной обработки расшифровка и правки будут заменены."

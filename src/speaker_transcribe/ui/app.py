@@ -22,7 +22,13 @@ from speaker_transcribe.ui.library import (
     search_library,
 )
 from speaker_transcribe.ui.player import render_transcript
-from speaker_transcribe.ui.run import show_last_run, show_token_needed, start_batch, watch_batch
+from speaker_transcribe.ui.run import (
+    is_processing,
+    show_last_run,
+    show_token_needed,
+    start_batch,
+    watch_batch,
+)
 from speaker_transcribe.ui.sidebar import Choices, render_sidebar
 from speaker_transcribe.ui.source import render_source
 
@@ -341,10 +347,27 @@ def _workspace(library: dict[str, Recording], choices: Choices) -> None:
         if item.detector != "off":
             details.append({"gigaam": "GigaAM VAD", "silero": "Silero VAD"}[item.detector])
         st.caption("  ·  ".join(details))
+        for name, error, lines in st.session_state.pop("batch_notice", []):
+            if error:
+                st.error(f"{name} · {tr('Processing failed. Previous transcript kept.')} · {error}")
+            else:
+                st.success(f"{name} · {tr('Transcript updated')} · {tr('Lines')} {lines}")
+        completed = (item.timeline or {}).get("completed_at")
+        if completed:
+            st.caption(
+                tr("Last updated")
+                + " · "
+                + datetime.fromtimestamp(completed).strftime("%d.%m.%Y %H:%M:%S")
+            )
+
         with st.popover(tr("Reprocess with current settings"), use_container_width=True):
-            st.write(tr("Current settings replace the transcript and edits on success."))
-            st.caption(tr("The previous result is kept if processing fails."))
-            if st.button(tr("Start reprocessing"), type="primary", disabled=not choices.can_run):
+            st.write(tr("Reprocess this recording using the settings on the left."))
+            st.caption(tr("The new transcript will appear here. Existing edits will be replaced."))
+            if st.button(
+                tr("Start reprocessing"),
+                type="primary",
+                disabled=not choices.can_run or is_processing(item.uid),
+            ):
                 if choices.needs_token:
                     show_token_needed()
                 else:

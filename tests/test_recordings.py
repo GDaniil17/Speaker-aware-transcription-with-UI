@@ -261,3 +261,30 @@ def test_reprocessing_preserves_failed_result_and_replaces_success(tmp_path, mon
         assert not restored.error and not restored.draft and restored.model == "tiny"
     finally:
         pool.close()
+
+
+def test_processing_guard_tracks_only_unfinished_recording(monkeypatch):
+    from concurrent.futures import Future
+    from types import SimpleNamespace
+
+    pending, done = Future(), Future()
+    done.set_result(None)
+    monkeypatch.setattr(
+        ui_run,
+        "st",
+        SimpleNamespace(
+            session_state={
+                "pending_batch": (
+                    [],
+                    2,
+                    [
+                        (SimpleNamespace(uid="a"), None, pending),
+                        (SimpleNamespace(uid="b"), None, done),
+                    ],
+                )
+            }
+        ),
+    )
+    assert ui_run.is_processing("a")
+    assert not ui_run.is_processing("b")
+    assert not ui_run.is_processing("other")
