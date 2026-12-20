@@ -145,6 +145,10 @@ def test_local_multiselect_adds_to_queue_without_duplicates(tmp_path, monkeypatc
 
 
 def test_file_workers_default_auto_and_manual(monkeypatch):
+    from speaker_transcribe.ui import sidebar
+
+    # The picker offers one entry per usable core; pin it so small CI runners agree.
+    monkeypatch.setattr(sidebar, "max_file_workers", lambda: 8)
     app = _run(monkeypatch)
     picker = app.sidebar.selectbox(key="file_workers")
     assert picker.value == 0
