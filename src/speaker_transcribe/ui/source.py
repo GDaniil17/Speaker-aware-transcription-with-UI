@@ -27,13 +27,14 @@ class Source:
 
 def render_source() -> list[Source]:
     modes = ["Upload files", "Local path"]
+    source_key = locale_key("input_source", modes)
     mode = st.segmented_control(
         tr("Source"),
         modes,
-        default="Upload files",
+        default=None if source_key in st.session_state else "Upload files",
         format_func=tr,
         label_visibility="collapsed",
-        key=locale_key("input_source", modes),
+        key=source_key,
     )
     if mode != "Local path":
         uploaded = st.file_uploader(
