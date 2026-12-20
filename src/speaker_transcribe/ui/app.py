@@ -70,7 +70,10 @@ def main(app_dir: Path) -> None:
         st.warning(message)
     if "pending_batch" in st.session_state:
         watch_batch()
-    with st.container(key="uploadBox"), st.expander(tr("Add recordings"), expanded=not library):
+    with (
+        st.container(key="uploadBox"),
+        st.expander(tr("Add recordings"), expanded=not library, icon=":material/upload_file:"),
+    ):
         sources = render_source()
         if sources:
             st.caption(
@@ -79,8 +82,9 @@ def main(app_dir: Path) -> None:
                 + tr("One settings preset for all files.")
             )
         run = st.button(
-            f"▶ {tr('Transcribe')}" + (f" · {len(sources)}" if len(sources) > 1 else ""),
+            tr("Transcribe") + (f" · {len(sources)}" if len(sources) > 1 else ""),
             type="primary",
+            icon=":material/play_arrow:",
             use_container_width=True,
             disabled=not sources or not choices.can_run,
         )
@@ -93,8 +97,24 @@ def main(app_dir: Path) -> None:
         batch = [Recording(source) for source in sources]
         st.session_state.batch_number = st.session_state.get("batch_number", 0) + 1
         start_batch(batch, choices)
+    _show_batch_notice()
     if library:
         _workspace(library, choices)
+
+
+def _show_batch_notice() -> None:
+    results = st.session_state.pop("batch_notice", [])
+    if not results:
+        return
+    failed = sum(bool(error) for _, error, _ in results)
+    if len(results) == 1 and not failed:
+        name, _, lines = results[0]
+        message = f"{name} · {tr('Transcript updated')} · {tr('Lines')} {lines}"
+    else:
+        message = f"{tr('Processing finished')} · {tr('Succeeded')} {len(results) - failed}"
+        if failed:
+            message += f" · {tr('Failed')} {failed}"
+    st.toast(message)
 
 
 def _display_name(item: Recording) -> str:
@@ -113,6 +133,7 @@ def _download(items, selection=None):
         "application/zip",
         use_container_width=True,
         on_click="ignore",
+        icon=":material/download:",
     )
 
 
@@ -275,7 +296,9 @@ def _workspace(library: dict[str, Recording], choices: Choices) -> None:
             st.caption(f"{tr('Matches')} · {len(hits)} / {len(library)}")
         if any(r.segments for r in library.values()):
             if st.session_state.get("custom_zip"):
-                if st.button(tr("Configure ZIP"), use_container_width=True):
+                if st.button(
+                    tr("Configure ZIP"), icon=":material/download:", use_container_width=True
+                ):
                     st.dialog(tr("Archive settings"))(_choose_archive)(library, hits)
             else:
                 _download(list(library.values()))
@@ -325,7 +348,9 @@ def _workspace(library: dict[str, Recording], choices: Choices) -> None:
                     st.text(hits[uid])
         total = sum(r.media_size for r in library.values())
         st.caption(tr("Media on disk") + " · " + format_size(total))
-        with st.popover(tr("Clear history"), use_container_width=True):
+        with st.popover(
+            tr("Clear history"), icon=":material/delete_sweep:", use_container_width=True
+        ):
             st.write(tr("Delete all recordings, transcripts and edits permanently?"))
             if st.button(tr("Delete all"), type="primary", key="clear_history"):
                 _delete_items(list(library.values()))
@@ -338,7 +363,7 @@ def _workspace(library: dict[str, Recording], choices: Choices) -> None:
             title = st.text_input(
                 tr("Recording title"), item.title or item.source.name, key="title_" + active
             )
-            if st.button(tr("Rename"), disabled=not title.strip()):
+            if st.button(tr("Rename"), icon=":material/edit:", disabled=not title.strip()):
                 item.title = title.strip()
                 item.save()
                 st.session_state.active = active
@@ -347,11 +372,6 @@ def _workspace(library: dict[str, Recording], choices: Choices) -> None:
         if item.detector != "off":
             details.append({"gigaam": "GigaAM VAD", "silero": "Silero VAD"}[item.detector])
         st.caption("  ·  ".join(details))
-        for name, error, lines in st.session_state.pop("batch_notice", []):
-            if error:
-                st.error(f"{name} · {tr('Processing failed. Previous transcript kept.')} · {error}")
-            else:
-                st.success(f"{name} · {tr('Transcript updated')} · {tr('Lines')} {lines}")
         completed = (item.timeline or {}).get("completed_at")
         if completed:
             st.caption(
@@ -360,11 +380,16 @@ def _workspace(library: dict[str, Recording], choices: Choices) -> None:
                 + datetime.fromtimestamp(completed).strftime("%d.%m.%Y %H:%M:%S")
             )
 
-        with st.popover(tr("Reprocess with current settings"), use_container_width=True):
+        with st.popover(
+            tr("Reprocess with current settings"),
+            icon=":material/refresh:",
+            use_container_width=True,
+        ):
             st.write(tr("Reprocess this recording using the settings on the left."))
             st.caption(tr("The new transcript will appear here. Existing edits will be replaced."))
             if st.button(
                 tr("Start reprocessing"),
+                icon=":material/play_arrow:",
                 type="primary",
                 disabled=not choices.can_run or is_processing(item.uid),
             ):

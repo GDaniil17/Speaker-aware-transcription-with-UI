@@ -288,3 +288,16 @@ def test_processing_guard_tracks_only_unfinished_recording(monkeypatch):
     assert ui_run.is_processing("a")
     assert not ui_run.is_processing("b")
     assert not ui_run.is_processing("other")
+
+
+def test_chunk_progress_keeps_phase_clock(monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(ui_run.time, "monotonic", lambda: clock[0])
+    live = ui_run._LiveStatus()
+    live.progress("Transcribing · chunk 1/684", 0.01, None)
+    clock[0] = 220.0
+    live.progress("Transcribing · chunk 485/684", 0.73, None)
+    assert live._phase_started == 100.0
+    assert clock[0] - live._phase_started == 120.0
+    live.progress("Diarizing · embeddings", 0.2, None)
+    assert live._phase_started == 220.0

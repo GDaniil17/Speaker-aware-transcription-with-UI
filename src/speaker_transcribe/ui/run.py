@@ -9,7 +9,6 @@ from dataclasses import replace
 
 import streamlit as st
 
-from speaker_transcribe.catalog import DIARIZATION_MODEL
 from speaker_transcribe.config import Settings
 from speaker_transcribe.file_queue import budget, max_file_workers, parallelism
 from speaker_transcribe.pipeline import run_pipeline
@@ -40,6 +39,8 @@ class _LiveStatus:
         self._frac = 0.0
         self._eta: float | None = None
         self._oneshot: str | None = None
+        self._phase_started = 0.0
+        self._phase = None
 
     def timeline(self):
         end = time.monotonic()
@@ -74,6 +75,10 @@ class _LiveStatus:
             if "no live progress" in stage:
                 self._oneshot = stage
                 return
+            phase = stage.split(" ·", 1)[0].split(" (", 1)[0]
+            if phase != self._phase:
+                self._phase = phase
+                self._phase_started = time.monotonic()
             self._oneshot = None
             self._stage = stage
             self._frac = min(max(float(frac), 0.0), 1.0)
@@ -91,6 +96,7 @@ class _LiveStatus:
     def refresh(self) -> None:
         with self._lock:
             stage, frac, eta, oneshot = self._stage, self._frac, self._eta, self._oneshot
+            phase_started = self._phase_started
             new_logs = self._logs[self._written :]
             self._written = len(self._logs)
 
@@ -116,15 +122,7 @@ class _LiveStatus:
             return
 
         now = time.monotonic()
-        # Start the clock when a new stage begins; keep it running across the
-        # whole stage (frac sits at 0 for the entire first chunk). Key on the
-        # text before any " (…)" suffix so a live byte readout that changes
-        # every tick (e.g. "Downloading model (1.4 GB / 2.4 GB)") doesn't keep
-        # resetting the elapsed clock.
-        stage_key = stage.split(" (", 1)[0]
-        if self._stage_key != stage_key:
-            self._stage_key, self._stage_started = stage_key, now
-        elapsed = now - self._stage_started
+        elapsed = now - phase_started
         if eta is not None:
             remaining: float | None = float(eta)
         elif frac > 0.02:
@@ -146,12 +144,8 @@ class _LiveStatus:
 
 
 def show_token_needed() -> None:
-    st.error(
-        f"🔑 {tr('A Hugging Face token is needed once to download the speaker model.')}\n\n"
-        f"[Token](https://huggingface.co/settings/tokens) · "
-        f"[Model terms](https://huggingface.co/{DIARIZATION_MODEL})\n\n"
-        f"{tr('Paste the token in Settings, or turn off speaker identification.')}"
-    )
+    st.session_state.show_pyannote_access = True
+    st.rerun()
 
 
 def show_last_run(timeline: dict | None) -> None:
@@ -290,6 +284,8 @@ def watch_batch():
         )
         if pending:
             time.sleep(0.3)
+    if any("Speaker model access denied." in item.error for item in items):
+        st.session_state.show_pyannote_access = True
     del st.session_state.pending_batch
     st.session_state.batch_notice = [
         (r.title or r.source.name, r.error, len(r.segments or [])) for r in items

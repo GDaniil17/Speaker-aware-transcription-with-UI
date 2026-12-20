@@ -112,6 +112,7 @@ _PIPELINES: dict[str, object] = {}
 
 
 def _load_pipeline(settings: Settings, progress: ProgressFn | None):
+    from huggingface_hub.errors import GatedRepoError, HfHubHTTPError
     from pyannote.audio import Pipeline as DiarizationPipeline
 
     # A downloaded pipeline loads from disk: no token and no network needed.
@@ -134,9 +135,20 @@ def _load_pipeline(settings: Settings, progress: ProgressFn | None):
                 f"terms at https://huggingface.co/{settings.diarization_model}"
             )
         log(progress, "Downloading diarization model…")
-        pipeline = DiarizationPipeline.from_pretrained(
-            settings.diarization_model, token=settings.hf_token
-        )
+        try:
+            pipeline = DiarizationPipeline.from_pretrained(
+                settings.diarization_model, token=settings.hf_token
+            )
+        except HfHubHTTPError as exc:
+            status = getattr(exc.response, "status_code", None)
+            if not isinstance(exc, GatedRepoError) and status not in (401, 403):
+                raise
+            raise RuntimeError(
+                f"Speaker model access denied. Accept the model terms at "
+                f"https://huggingface.co/{settings.diarization_model} and provide a read token "
+                "from that account in Settings or HF_TOKEN. To transcribe without speaker "
+                "labels, turn off Identify speakers and retry."
+            ) from None
     if hasattr(pipeline, "get_embeddings") and hasattr(pipeline, "_embedding"):
         pipeline.get_embeddings = _shared_trunk_get_embeddings(pipeline, pipeline.get_embeddings)
     return pipeline

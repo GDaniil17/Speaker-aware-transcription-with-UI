@@ -73,6 +73,22 @@ RU: dict[str, str] = {
     "Choose a format for each recording.": "Выберите формат для каждой записи.",
     "Download ZIP": "Скачать ZIP",
     "Files in ZIP": "Файлов в ZIP",
+    "Hugging Face access for pyannote": ("Доступ Hugging Face для pyannote"),
+    "Open the pyannote model page": ("Откройте страницу модели pyannote"),
+    "Sign in and accept the model terms.": ("Войдите в аккаунт и примите условия модели."),
+    "Create a token": ("Создайте токен"),
+    "Use a Read token from the same account.": ("Выберите тип Read в том же аккаунте."),
+    "Paste it below and retry processing.": ("Вставьте токен ниже и повторите обработку."),
+    "Fine-grained tokens need read access to public gated repositories.": (
+        "Для fine-grained токена разрешите чтение публичных репозиториев "
+        "с ограниченным доступом, к которым у вас есть доступ."
+    ),
+    "The token entered here is kept for this session.": (
+        "Введённый токен хранится до конца сессии."
+    ),
+    "Add a token or turn off speaker identification.": (
+        "Добавьте токен или выключите определение говорящих."
+    ),
     "Settings": "Настройки",
     "Engine": "Движок",
     "Model": "Модель",
@@ -141,6 +157,8 @@ RU: dict[str, str] = {
     "Processing failed. Previous transcript kept.": (
         "Обработка не удалась. Предыдущая расшифровка сохранена."
     ),
+    "Processing finished": "Обработка завершена",
+    "Succeeded": "Успешно",
     "Transcript updated": "Расшифровка обновлена",
     "Last updated": "Последнее обновление",
     "Reprocess this recording using the settings on the left.": (

@@ -91,7 +91,10 @@ def test_gigaam_offers_a_version_choice(monkeypatch):
     assert v2_models.options == ["gigaam-v2-rnnt", "gigaam-v2-ctc"]
 
 
-def test_presets_change_live_controls(monkeypatch):
+def test_presets_change_live_controls(monkeypatch, caplog):
+    from streamlit.elements.lib import policies
+
+    monkeypatch.setattr(policies, "_shown_default_value_warning", False)
     app = _run(monkeypatch)
     for name, maximum in [("Interview", 2), ("Meeting", 8)]:
         app.sidebar.selectbox(key="preset").set_value(name).run()
@@ -105,6 +108,7 @@ def test_presets_change_live_controls(monkeypatch):
     app.sidebar.selectbox(key="preset").set_value("Lecture").run()
     assert not app.sidebar.toggle(key="diarize").value
     assert app.sidebar.selectbox(key="silence_filter").value == "silero"
+    assert "was created with a default value" not in caplog.text
 
 
 def test_long_waveform_keeps_tail_and_bounds_size():

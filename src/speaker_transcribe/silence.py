@@ -14,6 +14,24 @@ def speech_regions(path: Path, detector: str) -> list[tuple[float, float]]:
     if duration < 0.1:
         return []
     if detector == "silero":
+        from importlib.util import find_spec
+
+        if find_spec("onnx_asr"):
+            import numpy as np
+
+            from speaker_transcribe.engines.onnx import _silero_vad
+
+            spans = next(
+                _silero_vad().segment_batch(
+                    samples[None, :],
+                    np.array([len(samples)]),
+                    RATE,
+                    min_silence_duration_ms=800,
+                    speech_pad_ms=200,
+                    max_speech_duration_s=max(duration + 1, 1),
+                )
+            )
+            return [(start / RATE, end / RATE) for start, end in spans]
         from faster_whisper.vad import VadOptions, get_speech_timestamps
 
         options = VadOptions(min_silence_duration_ms=800, speech_pad_ms=200)

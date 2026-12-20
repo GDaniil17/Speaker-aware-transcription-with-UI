@@ -493,12 +493,24 @@ def whisper_repo_for(model: str, backend: str) -> str | None:
     """HuggingFace repo a (resolved) backend maps a model to, or None if unknown."""
     if backend == "mlx":
         return mlx_repo_for(model)
-    try:
-        from faster_whisper.utils import _MODELS
-
-        return _MODELS.get(model)
-    except Exception:
-        return None
+    # Metadata lookup must not import PyAV into the UI/pyannote process.
+    if model in ("large-v3-turbo", "turbo"):
+        return "mobiuslabsgmbh/faster-whisper-large-v3-turbo"
+    if model == "distil-large-v3.5":
+        return "distil-whisper/distil-large-v3.5-ct2"
+    if model.startswith("distil-"):
+        return "Systran/faster-distil-whisper-" + model.removeprefix("distil-")
+    if model in WHISPER_MODELS or model in (
+        "tiny.en",
+        "base.en",
+        "small.en",
+        "medium.en",
+        "large-v1",
+        "large-v2",
+        "large",
+    ):
+        return "Systran/faster-whisper-" + ("large-v3" if model == "large" else model)
+    return None
 
 
 def gigaam_version(model: str) -> str:

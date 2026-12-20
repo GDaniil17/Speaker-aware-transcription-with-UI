@@ -32,7 +32,7 @@ from speaker_transcribe.chunking import (
 from speaker_transcribe.config import Settings, get_hf_token
 from speaker_transcribe.engine_install import engine_install_hint, install_command, install_engine
 from speaker_transcribe.file_queue import max_file_workers
-from speaker_transcribe.hub import diarization_model_cached, remote_size
+from speaker_transcribe.hub import diarization_model_cached
 from speaker_transcribe.model_downloads import (
     ModelDownloadTask,
     active_model_download_task,
@@ -262,9 +262,10 @@ def _header() -> None:
 
 
 def _engine_picker(basic_mode: bool) -> tuple[str, bool]:
+    order = ["whisper", "gigaam", *(key for key in ENGINES if key not in {"whisper", "gigaam"})]
     engine = st.selectbox(
         tr("Engine"),
-        ["whisper"] if basic_mode else list(ENGINES),
+        order[:1] if basic_mode else order,
         format_func=lambda key: ENGINES[key].label,
         help=tr("Choose the transcription engine. Whisper is the default."),
         key="engine_select",
@@ -497,11 +498,13 @@ def _model_download(engine: str, model: str, resolved_backend: str, engine_ok: b
 def _speakers(basic_mode: bool) -> tuple[bool, bool, str, dict[str, object]]:
     """Speaker identification. Returns (diarize, model cached, token, options)."""
     diar_cached = not basic_mode and diarization_model_cached(DIARIZATION_MODEL)
-    env_token = get_hf_token() or ""
+    env_token = (get_hf_token() or "").strip()
     hf_token = env_token
     diarize = st.toggle(
         tr("Identify speakers"),
-        value=not basic_mode and (diar_cached or bool(hf_token.strip())),
+        value=None
+        if "diarize" in st.session_state
+        else (not basic_mode and (diar_cached or bool(hf_token.strip()))),
         disabled=basic_mode,
         help=tr("Automatically assign transcript lines to speakers using pyannote."),
         key="diarize",
@@ -509,32 +512,48 @@ def _speakers(basic_mode: bool) -> tuple[bool, bool, str, dict[str, object]]:
     )
     if basic_mode:
         st.caption(tr("Speaker identification needs the full setup (start with --full)."))
-    elif diarize and diar_cached:
+    elif diar_cached:
         st.caption(f"✓ {tr('Ready offline')}")
-    elif diarize:
-        speaker_model_size = remote_size(DIARIZATION_MODEL)
-        st.caption(
-            tr("A Hugging Face token is needed once to download the speaker model.")
-            + (f" ({format_size(speaker_model_size)})" if speaker_model_size else "")
-        )
-        st.caption(
-            f"[Hugging Face token](https://huggingface.co/settings/tokens) · "
-            f"[Model terms](https://huggingface.co/{DIARIZATION_MODEL})"
-        )
-        typed_token = st.text_input(
-            tr("Hugging Face token"),
-            type="password",
-            placeholder="HF_TOKEN from .env" if env_token else "hf_…",
-            key="hf_token_input",
-        )
-        hf_token = typed_token.strip() or env_token
-    if diarize:
-        col_a, col_b = st.expander(tr("Speaker count")).columns(2)
+    if diarize and not basic_mode:
+        needs_access = not diar_cached and st.session_state.get("show_pyannote_access", False)
+        speaker_count = st.expander(tr("Speaker count"), expanded=needs_access)
+        if needs_access:
+            with speaker_count:
+                st.markdown(f"**{tr('Hugging Face access for pyannote')}**")
+                st.markdown(
+                    f"1. [{tr('Open the pyannote model page')}](https://huggingface.co/{DIARIZATION_MODEL})"
+                    f" — {tr('Sign in and accept the model terms.')}\n"
+                    f"2. [{tr('Create a token')}](https://huggingface.co/settings/tokens)"
+                    f" — {tr('Use a Read token from the same account.')}\n"
+                    f"3. {tr('Paste it below and retry processing.')}"
+                )
+                st.caption(tr("Fine-grained tokens need read access to public gated repositories."))
+                typed_token = st.text_input(
+                    tr("Hugging Face token"),
+                    type="password",
+                    placeholder="HF_TOKEN (.env)" if env_token else "hf_…",
+                    key="hf_token_input",
+                    help=tr("The token entered here is kept for this session."),
+                )
+                hf_token = typed_token.strip() or env_token
+                if diarize and not diar_cached and not hf_token.strip():
+                    st.warning(tr("Add a token or turn off speaker identification."))
+        col_a, col_b = speaker_count.columns(2)
         min_speakers = col_a.number_input(
-            tr("Min speakers"), 1, 20, 2, key="min_speakers", on_change=_manual
+            tr("Min speakers"),
+            1,
+            20,
+            None if "min_speakers" in st.session_state else 2,
+            key="min_speakers",
+            on_change=_manual,
         )
         max_speakers = col_b.number_input(
-            tr("Max speakers"), 1, 20, 5, key="max_speakers", on_change=_manual
+            tr("Max speakers"),
+            1,
+            20,
+            None if "max_speakers" in st.session_state else 5,
+            key="max_speakers",
+            on_change=_manual,
         )
     else:
         min_speakers, max_speakers = 1, 5
