@@ -5,12 +5,20 @@
 const frame = document.querySelector('iframe');
 const send = (type, data) => parent.postMessage({isStreamlitMessage:true,type:'streamlit:'+type,...data}, '*');
 let current;
+let theme;
+
+function sendTheme() {
+  frame.contentWindow.postMessage({type:'studio-theme', theme}, '*');
+}
+
+frame.addEventListener('load', sendTheme);
 addEventListener('message', ({source,data}) => {
   if (source === frame.contentWindow && data.type === 'edit') {
     send('setComponentValue', {value:data.value, dataType:'json'});
   }
   if (source !== parent || data.type !== 'streamlit:render') return;
   const args = data.args;
+  theme = data.theme;
   if (current !== args.identity) {
     if (!args.page) {
       send('setComponentValue', {value:{reload:true},dataType:'json'});
@@ -22,6 +30,7 @@ addEventListener('message', ({source,data}) => {
     frame.srcdoc = args.page.replace('<head>', '<head><base href="' + base.href + '">');
     send('setFrameHeight', {height:args.height});
   } else {
+    sendTheme();
     frame.contentWindow.postMessage({type:'ack',rev:args.rev,failed:args.failed},'*');
   }
 });

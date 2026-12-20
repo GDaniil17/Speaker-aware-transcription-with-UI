@@ -1,6 +1,24 @@
 // Media player + editable transcript, rendered inside a Streamlit component.
 // Globals injected before this script: FILE, SEGS, SPEAKERS, PALETTE, LABELS.
 // Editing and exporting happen in the browser, so they never rerun the app.
+window.addEventListener('message', ({source, data}) => {
+  if (source !== window.parent || data?.type !== 'studio-theme' || !data.theme) return;
+  const {textColor, base, backgroundColor} = data.theme;
+  const root = document.documentElement;
+  if (textColor && CSS.supports('color', textColor)) {
+    root.style.setProperty('--studio-text', textColor);
+  }
+  if (base === 'light' || base === 'dark') {
+    root.style.colorScheme = base;
+  } else if (backgroundColor && CSS.supports('color', backgroundColor)) {
+    const sample = document.createElement('canvas').getContext('2d');
+    sample.fillStyle = backgroundColor;
+    sample.fillRect(0, 0, 1, 1);
+    const [red, green, blue] = sample.getImageData(0, 0, 1, 1).data;
+    root.style.colorScheme = 0.213 * red + 0.715 * green + 0.072 * blue < 128 ? 'dark' : 'light';
+  }
+});
+
 const player = document.getElementById('player');
 // Keep the same media element so the waveform and transcript retain their listeners.
 function audioFallback() {
