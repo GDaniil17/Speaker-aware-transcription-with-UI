@@ -101,11 +101,15 @@ def test_window_cut_matches_the_sliced_wav(tmp_path):
         assert np.array_equal(window_samples(samples, start, end), read_wav_samples(cut))
 
 
-def test_only_apple_gpu_batches_windows():
-    from speaker_transcribe.engines.cohere import MPS_WINDOW_BATCH, window_batch
+def test_only_nano_on_apple_gpu_batches_windows():
+    from speaker_transcribe.engines.cohere import window_batch
 
-    assert window_batch("mps") == MPS_WINDOW_BATCH > 1
-    assert window_batch("cpu") == window_batch("cuda") == window_batch("cuda:1") == 1
+    nano, full = "cohere-transcribe-2.0-nano", "cohere-transcribe-2.0"
+    assert window_batch("mps", nano) > 1
+    assert window_batch("mps", full) == 1
+    assert (
+        window_batch("cpu", nano) == window_batch("cuda", nano) == window_batch("cuda:1", nano) == 1
+    )
 
 
 class _Inputs(dict):
@@ -152,13 +156,18 @@ def test_batched_windows_give_the_same_segments_in_order(tmp_path, monkeypatch):
     spans = quiet_spans(frame_energy(path), 70.0)
     assert len(spans) == 3
 
+    import torch
+
+    monkeypatch.setattr(torch.mps, "empty_cache", lambda: None)  # no MPS on CI runners
     monkeypatch.setattr(cohere, "engine_available", lambda name: True)
     monkeypatch.setattr(cohere, "model_repos", lambda *a: [("repo", [])])
 
     def run(device):
         processor = _FakeProcessor()
         monkeypatch.setattr(cohere, "cached_model", lambda key, load: (processor, _FakeModel()))
-        settings = Settings(device=device, language="ja")
+        settings = Settings(
+            device=device, language="ja", whisper_model="cohere-transcribe-2.0-nano"
+        )
         segments = list(cohere.transcribe(path, settings, [], {}, None))
         return processor.calls, [(s.start, s.end, s.text) for s in segments]
 

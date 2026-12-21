@@ -25,14 +25,15 @@ from speaker_transcribe.transcript import TranscriptSegment, emit_segment, group
 # Longest repeated unit, in timed fragments, that the loop guard looks for.
 MAX_UNIT_FRAGMENTS = 12
 SAMPLE_RATE = 16000
-# Windows decoded in one generate call on Apple GPU. Measured on M4 Pro: x1.30
-# for 2.0 and x1.74 for Nano over one window at a time, with the same text in
-# fp32. On CPU a batch is no faster, so other devices keep one window per call.
-MPS_WINDOW_BATCH = 8
+# Windows decoded in one generate call on Apple GPU. Nano on an M4 Pro: x1.75
+# over one window at a time, with the same text. The 2B model gains nothing on
+# a 24 GB Mac with apps open: a batch's peak pushes ~10 GB into swap. On CPU a
+# batch is no faster, so other devices keep one window per call.
+MPS_WINDOW_BATCH = {"cohere-transcribe-2.0-nano": 8}
 
 
-def window_batch(device: str) -> int:
-    return MPS_WINDOW_BATCH if device.startswith("mps") else 1
+def window_batch(device: str, model: str) -> int:
+    return MPS_WINDOW_BATCH.get(model, 1) if device.startswith("mps") else 1
 
 
 def window_samples(samples, start: float, end: float):
@@ -75,7 +76,7 @@ def transcribe(
     processor, model = cached_model(("cohere", repo, device), load)
     samples = read_wav_samples(wav_path)
     spans = quiet_spans(frame_energy(wav_path), len(samples) / SAMPLE_RATE)
-    batch = window_batch(device)
+    batch = window_batch(device, settings.whisper_model)
     for first in range(0, len(spans), batch):
         if on_progress:
             on_progress("Transcribing", first / len(spans), None)
@@ -96,6 +97,10 @@ def transcribe(
             language=settings.language,
             audio_chunk_index=inputs["audio_chunk_index"],
         )
+        if batch > 1:
+            # Batches pad to different lengths, and the MPS allocator keeps every
+            # freed block: without this Nano held 7.4 GB instead of 3.2 GB.
+            torch.mps.empty_cache()
         for (start, end), alignment in zip(group, alignments, strict=True):
             yield from _window_segments(alignment, start, end, diar, sp_map)
 
