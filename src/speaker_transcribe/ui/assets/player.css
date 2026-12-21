@@ -81,6 +81,8 @@ small{font-size:13px;opacity:.72}
 #format option {background:Canvas;color:CanvasText}
 #options {margin:8px 0 12px}
 #options summary {cursor:pointer;font-size:14px;text-align:right;opacity:.8}
-#tools:not(.searching) > :not(#findToggle,#undo,#redo) {display:none}
+#tools:not(.searching) > :not(#findToggle,#undo,#redo,#review,[role=status]) {display:none}
 #findToggle {margin-right:auto}
 #stage {position:sticky;top:0;z-index:3;background:var(--studio-bg,Canvas)}
+.line.flagged {border-left:3px solid #d99929}
+#tools [role=status] {font-size:13px;max-width:100%}

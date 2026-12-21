@@ -17,6 +17,54 @@ RU: dict[str, str] = {
     "Sets speakers and silence filtering for the next run.": (
         "Задаёт число говорящих и фильтр тишины для следующей обработки."
     ),
+    "Reference transcript for WER": "Эталон для расчёта WER",
+    "Correct text for this selection": "Правильный текст выделенного фрагмента",
+    "Compare with": "Сравнить с",
+    "WER ignores case and punctuation. Use for languages with word spaces.": (
+        "WER не учитывает регистр и пунктуацию. Подходит для языков с пробелами между словами."
+    ),
+    "Time includes model loading. Repeating a run may be faster.": (
+        "Время включает загрузку модели. Повторный запуск может быть быстрее."
+    ),
+    "Peak RAM, Studio and workers": "Пик памяти Studio и рабочих процессов",
+    "Preview speaker changes": "Проверить распределение реплик",
+    "I checked the speaker assignments": "Я проверил распределение реплик",
+    "Versions": "Версии",
+    "Review": "Проверить",
+    "Repeated text": "Повтор текста",
+    "Long pause": "Длинная пауза",
+    "Dense speech": "Много текста за короткое время",
+    "Overlapping lines": "Реплики пересекаются",
+    "Empty line": "Пустая реплика",
+    "No flags": "Замечаний нет",
+    "Save version": "Сохранить версию",
+    "Saved versions": "Сохранённые версии",
+    "No saved versions yet.": "Сохранённых версий пока нет.",
+    "Same text": "Текст совпадает",
+    "Restore version": "Восстановить версию",
+    "First differences from current text": "Первые отличия от текущего текста",
+    "Compare models": "Сравнить модели",
+    "Reprocess selection": "Распознать фрагмент",
+    "Choose lines up to 3 minutes. Models run one at a time without diarization.": (
+        "Выберите реплики длительностью до 3 минут. Модели запускаются по очереди без диаризации."
+    ),
+    "Choose a shorter range or split the line in the editor.": (
+        "Сократите диапазон или разделите реплику в редакторе."
+    ),
+    "First line": "Первая реплика",
+    "Last line": "Последняя реплика",
+    "Listen to selection": "Прослушать фрагмент",
+    "Download a compatible model in Settings.": "Скачайте подходящую модель в настройках.",
+    "Downloaded models": "Загруженные модели",
+    "Run selection": "Распознать фрагмент",
+    "Replace selection": "Заменить фрагмент",
+    "Run on whole recording": "Распознать всю запись",
+    "Speakers will be assigned by time overlap. Check the result.": (
+        "Говорящие назначаются по пересечению во времени. Проверьте результат."
+    ),
+    "The current transcript is saved as a version before replacement.": (
+        "Перед заменой текущая расшифровка сохранится как отдельная версия."
+    ),
     "History": "История",
     "Pin history": "Закрепить историю",
     "Unpin history": "Открепить историю",

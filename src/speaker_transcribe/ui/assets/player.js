@@ -92,15 +92,22 @@ nameInput.value = saved.name ?? FILE.name;
 include.checked = saved.include ?? true;
 if (saved.speakers) SPEAKERS.splice(0, SPEAKERS.length, ...saved.speakers);
 for (const [i, values] of Object.entries(changes)) Object.assign(SEGS[i], values);
-function saveDraft(record=true) {
+function saveDraft(record=true, action=null) {
   if(record) remember();
   revision = Date.now() + '-' + Math.random();
   statusNote.textContent = LABELS.saving;
-  parent.postMessage({type:'edit',value:{rev:revision, name:nameInput.value,
+  parent.postMessage({type:'edit',value:{action,rev:revision, name:nameInput.value,
     include:include.checked, speakers:SPEAKERS, changes:structured?{}:changes, ...(structured?{rows:SEGS}:{})}}, '*');
 }
 addEventListener('message', ({source,data}) => {
   if (source !== parent || data.type !== 'ack') return;
+  if (data.document) {
+    const file = data.document;
+    const bytes = Uint8Array.from(atob(file.bytes), c => c.charCodeAt(0));
+    download(file.name, bytes, file.name.endsWith('.docx')
+      ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+      : 'text/markdown;charset=utf-8');
+  }
   if (data.failed) statusNote.textContent = LABELS.storageError;
   else if (data.rev === revision) statusNote.textContent = LABELS.saved;
 });
@@ -109,7 +116,7 @@ include.addEventListener('change', saveDraft);
 function exportName() {
   const clean = s => s.trim().replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/[. ]+$/, '');
   const value = clean(nameInput.value);
-  const base = value === FILE.name ? value : value.replace(/\.(txt|srt|vtt|json)$/i, '');
+  const base = value === FILE.name ? value : value.replace(/\.(txt|srt|vtt|json|md|docx)$/i, '');
   return base || clean(FILE.name) || 'transcript';
 }
 
@@ -345,8 +352,8 @@ function toJson() {
     : { start: s.start, end: s.end, text: s.text });
   return JSON.stringify(data, null, 2) + '\n';
 }
-function download(name, text) {
-  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+function download(name, text, type='text/plain;charset=utf-8') {
+  const blob = new Blob([text], { type });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;
@@ -364,7 +371,9 @@ function setFormat(fmt) {
 }
 function downloadCurrent(fmt) {
   setFormat(fmt);
-  download(exportName() + '.' + fmt, EXPORTS['ex_' + fmt]());
+  const name = exportName() + '.' + fmt;
+  if (fmt === 'docx' || fmt === 'md') saveDraft(false, {format:fmt, name});
+  else download(name, EXPORTS['ex_' + fmt]());
 }
 function chooseFormat(fmt) {
   setFormat(fmt);
@@ -372,7 +381,7 @@ function chooseFormat(fmt) {
 }
 try {
   const preferred = localStorage.getItem(formatKey);
-  if (EXPORTS['ex_' + preferred]) formatPicker.value = preferred;
+  if (Array.from(formatPicker.options).some(o => o.value === preferred)) formatPicker.value = preferred;
 } catch { /* Keep TXT when storage is disabled. */ }
 setFormat(formatPicker.value);
 formatPicker.onchange = () => chooseFormat(formatPicker.value);

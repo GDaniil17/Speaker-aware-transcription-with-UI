@@ -1,5 +1,6 @@
 """Private, local single-user recording library and archive export."""
 
+import contextlib
 import json
 import os
 import re
@@ -7,12 +8,13 @@ import shutil
 import subprocess
 import tempfile
 import time
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import dataclass, field, replace
 from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from speaker_transcribe.documents import DOCUMENTS
 from speaker_transcribe.export import EXPORTERS
 from speaker_transcribe.transcript import TranscriptSegment
 from speaker_transcribe.ui import media
@@ -51,6 +53,9 @@ class Recording:
     created: float = field(default_factory=time.time)
     draft: dict = field(default_factory=dict)
 
+    settings: dict = field(default_factory=dict)
+    generation: str = ""
+
     @property
     def folder(self):
         return root() / self.uid
@@ -64,6 +69,50 @@ class Recording:
             return media.Media("path", str(path), path.name, path.stat().st_size)
         except OSError:
             return None
+
+    def snapshot(self):
+        """Return transcript data only. Media and the recording title stay shared."""
+        return {
+            "model": self.model,
+            "detector": self.detector,
+            "timeline": self.timeline,
+            "settings": self.settings,
+            "segments": None if self.segments is None else [vars(s) for s in self.segments],
+            "draft": self.draft,
+        }
+
+    @property
+    def edits_path(self):
+        return self.folder / (f"edits-{self.generation}.json" if self.generation else "edits.json")
+
+    def checkpoint(self):
+        if not self.segments:
+            return
+        versions = self.folder / "versions"
+        versions.mkdir(mode=0o700, exist_ok=True)
+        _write(versions / f"{time.time_ns()}.json", self.snapshot())
+
+    def versions(self):
+        return sorted((self.folder / "versions").glob("[0-9]*.json"), reverse=True)
+
+    def previous(self, path):
+        if path not in self.versions() or path.is_symlink():
+            raise ValueError("Invalid version")
+        data = json.loads(path.read_text(encoding="utf8"))
+        data["segments"] = [TranscriptSegment(**s) for s in data["segments"]]
+        return replace(self, error="", **data)
+
+    def publish(self, candidate):
+        """Publish the new generation atomically after archiving the previous one."""
+        self.checkpoint()
+        previous = self.edits_path
+        candidate.generation = uuid4().hex
+        candidate.save()
+        self.__dict__.update(vars(candidate))
+        self.__dict__.pop("_summary", None)
+        # A stale edits file cannot override a newer generation, even after a crash.
+        with contextlib.suppress(OSError):
+            previous.unlink(missing_ok=True)
 
     def save(self):
         self.__dict__.pop("_summary", None)
@@ -86,11 +135,9 @@ class Recording:
                 "duration": self.duration,
                 "created": self.created,
                 "title": self.title,
-                "model": self.model,
-                "detector": self.detector,
-                "timeline": self.timeline,
+                "generation": self.generation,
                 "error": self.error,
-                "segments": None if self.segments is None else [asdict(s) for s in self.segments],
+                **self.snapshot(),
             },
         )
 
@@ -109,7 +156,7 @@ class Recording:
         shutil.rmtree(self.folder)
 
     def edit(self, draft):
-        _write(self.folder / "edits.json", draft)
+        _write(self.edits_path, draft)
         self.draft = draft
         self.__dict__.pop("_summary", None)
 
@@ -179,7 +226,9 @@ def load_library():
                 data["segments"] = [TranscriptSegment(**s) for s in data["segments"]]
             data.setdefault("created", path.stat().st_mtime)
             item = Recording(Source(path=str(path.parent / name)), uid=path.parent.name, **data)
-            draft = path.with_name("edits.json")
+            if item.generation and not re.fullmatch("[a-f0-9]{32}", item.generation):
+                raise ValueError("Invalid generation")
+            draft = item.edits_path
             if draft.exists():
                 item.draft = json.loads(draft.read_text(encoding="utf8"))
             items[item.uid] = item
@@ -223,7 +272,7 @@ def archive(items, selection: dict[str, list[str]] | None = None):
             original = Path(item.source.name).stem
             name = item.draft.get("name", "").strip()
             if name != original:
-                name = re.sub(r"\.(txt|srt|vtt|json)$", "", name, flags=re.I)
+                name = re.sub(r"\.(txt|srt|vtt|json|docx|md)$", "", name, flags=re.I)
             base = (
                 re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", name or original).strip(" .") or "transcript"
             )
@@ -234,14 +283,14 @@ def archive(items, selection: dict[str, list[str]] | None = None):
                 stem = f"{base} ({n})"
             used.add(stem.casefold())
             rows = item.edited_segments()
-            for ext, exporter in EXPORTERS.items():
+            for ext, exporter in (EXPORTERS | DOCUMENTS).items():
                 if ext not in formats:
                     continue
                 z.writestr(f"{stem}.{ext}", exporter(rows, item.draft.get("include", True)))
     return output.getvalue()
 
 
-FORMATS = ["txt", "srt", "vtt", "json"]
+FORMATS = ["txt", "srt", "vtt", "json", *DOCUMENTS]
 
 
 def load_formats() -> list[str]:

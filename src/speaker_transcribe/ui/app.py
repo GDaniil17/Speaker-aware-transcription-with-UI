@@ -9,7 +9,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from speaker_transcribe.ui import media
+from speaker_transcribe.ui import media, studio
 from speaker_transcribe.ui.formatting import format_duration, format_size
 from speaker_transcribe.ui.i18n import locale_key, remember_locale, tr
 from speaker_transcribe.ui.library import (
@@ -110,6 +110,9 @@ def main(app_dir: Path) -> None:
         st.warning(message)
     if "pending_batch" in st.session_state:
         watch_batch()
+    whole = state.pop("whole_run", None)
+    if whole and whole[0] in library:
+        start_batch([library[whole[0]]], whole[1])
     if library and not state.get("upload_open"):
         st.html("<style>.st-key-uploadBox {display:none}</style>")
     with st.container(key="uploadBox"):
@@ -419,7 +422,15 @@ def _workspace(library: dict[str, Recording], choices: Choices) -> None:
         row = st.container(horizontal=True, vertical_alignment="center", key="recordingHeading")
         heading = row.container()
         heading.subheader(_display_name(item), anchor=False)
-        with row.popover("•••"):
+        retry = st.session_state.pop("retry_line", None)
+        if retry and retry[0] == item.uid and item.segments:
+            studio.open_tools(item, choices, "Reprocess selection", retry[1])
+        with row.popover("•••", key="recording_menu_" + item.uid + item.generation):
+            if item.segments and st.button(tr("Compare models"), icon=":material/compare_arrows:"):
+                studio.open_tools(item, choices, "Compare models")
+            if st.button(tr("Versions"), icon=":material/history:"):
+                studio.open_tools(item, choices, "Versions")
+            st.divider()
             st.text(item.source.name)
             title = st.text_input(
                 tr("Recording title"), item.title or item.source.name, key="title_" + active
@@ -432,7 +443,7 @@ def _workspace(library: dict[str, Recording], choices: Choices) -> None:
             st.divider()
             st.markdown("**" + tr("Reprocess with current settings") + "**")
             st.write(tr("Reprocess this recording using the settings on the left."))
-            st.caption(tr("The new transcript will appear here. Existing edits will be replaced."))
+            st.caption(tr("The current transcript is saved as a version before replacement."))
             if st.button(
                 tr("Start reprocessing"),
                 icon=":material/play_arrow:",

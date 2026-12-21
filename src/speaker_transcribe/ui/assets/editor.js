@@ -198,3 +198,47 @@ document.addEventListener('keydown', e => {
     findToggle.focus();
   }
 });
+
+// Review only on request. These are editing hints, not model confidence scores.
+function reviewFlags(segments) {
+  const flags = [];
+  let previous = '';
+  segments.forEach(({text,start,end}, i) => {
+    const clean = text.trim().toLowerCase().replace(/\s+/gu, ' ');
+    const reasons = [];
+    if (!clean) reasons.push(LABELS.empty);
+    if ((clean.length >= 10 && clean === previous) ||
+        /(?:^|\s)(\S{2,})(?:\s+\1){3,}(?:\s|$)/u.test(clean)) reasons.push(LABELS.repeat);
+    if (i && start < segments[i-1].end - 0.25) reasons.push(LABELS.overlap);
+    if (clean.length > Math.max(12, (end-start)*25)) reasons.push(LABELS.fast);
+    const gap = i ? start - segments[i-1].end : 0;
+    if (gap >= 12) reasons.push(LABELS.gap + ' · ' + fmt(gap));
+    if (reasons.length) flags.push({i, reason:reasons.join(' · '), time:gap >= 12 ? segments[i-1].end : start});
+    previous = clean;
+  });
+  return flags;
+}
+let reviewCursor = -1;
+const review = control('review', LABELS.review, () => {
+  const flags = reviewFlags(SEGS);
+  rows.forEach(row => row.classList.remove('flagged'));
+  flags.forEach(f => rows[f.i].classList.add('flagged'));
+  reviewCursor = flags.length ? (reviewCursor + 1) % flags.length : -1;
+  review.textContent = flags.length ? LABELS.review + ' ' + (reviewCursor+1) + '/' + flags.length : LABELS.clearReview;
+  reviewNote.textContent = '';
+  if (!flags.length) return;
+  const {i,reason,time} = flags[reviewCursor];
+  selectRow(i);
+  reviewNote.textContent = reason;
+  rows[i].scrollIntoView({block:'nearest'});
+  seek(time);
+});
+const reviewNote = document.createElement('small');
+reviewNote.setAttribute('role','status');
+toolbar.insertBefore(review, undo);
+toolbar.insertBefore(reviewNote,review);
+const retryLine = control('retryLine', LABELS.retryLine, () => {
+  player?.pause();
+  saveDraft(false, {line:selected});
+});
+actions.insertBefore(retryLine,hint);

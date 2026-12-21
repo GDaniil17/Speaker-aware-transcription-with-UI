@@ -9,8 +9,8 @@ own computer. Recordings never leave your machine: no cloud API, no account.
 
 Whisper (or another local speech-recognition engine) writes the text, and
 [pyannote](https://github.com/pyannote/pyannote-audio) figures out the speakers. You
-check the result next to the video, fix names or lines, and download TXT, SRT, VTT or
-JSON.
+check the result next to the video, fix names or lines, and download TXT, SRT, VTT,
+JSON, DOCX or Markdown.
 
 ![Studio with pinned history, one-click transcript download, waveform and speaker labels](docs/screenshots/transcript-editor.png)
 
@@ -21,7 +21,7 @@ JSON.
   them or reassign a line in the editor.
 - **Interactive transcript.** Click a timestamp to jump there; the video shows live
   captions; edit any line in place.
-- **Subtitles and data.** Export `.txt`, `.srt`, `.vtt` or `.json`, with or without
+- **Subtitles and data.** Export `.txt`, `.srt`, `.vtt`, `.json`, `.docx` or `.md`, with or without
   speaker names.
 - **Six engines.** Whisper (99 languages), NVIDIA Parakeet, Qwen3-ASR, Cohere
   Transcribe 2, SenseVoice and GigaAM (v4 for Russian and English, Multilingual-v2 for
@@ -214,8 +214,30 @@ You only need the token once. After the first run the model is cached in
    resets overrides.
    Duplicate names are numbered. The ZIP excludes source media.
 
-Turn off **Settings → Customize ZIP** to download the whole library in all four
+Turn off **Settings → Customize ZIP** to download the whole library in the four original
 formats (TXT, SRT, VTT and JSON) in one click, regardless of search.
+
+For DOCX or Markdown, choose the format next to **Download transcript** or in **Configure ZIP**.
+
+### Review, compare and restore
+
+- **Review** jumps to the next repeated, overlapping, unusually dense or empty line,
+  or a pause of at least 12 seconds. These are local editing hints, not confidence scores.
+- **••• → Compare models** runs up to three downloaded models sequentially on the same
+  selection of up to three minutes. The latest comparison is kept with the recording.
+  Listen to the clip, inspect differences and optionally supply a reference for word error rate.
+  Speed includes loading. Peak RAM, when available, samples Studio and its workers, excluding
+  dedicated GPU memory. **Run on whole recording** uses the chosen model on the full file.
+- Click a line and **Reprocess selection**. Adjust the first and last lines, preview the
+  result and select **Replace selection**. Use Split to refine the boundaries. Speakers
+  are assigned by overlap with existing turns. Check multi-speaker results before replacing.
+- **••• → Versions** saves snapshots manually, previews differences and restores earlier
+  transcripts. Reprocessing, replacing lines and restoring automatically back up the
+  previous transcript and edits without copying audio. Deleting the recording deletes its versions.
+
+To time local editing and exports on 1,200 lines, run
+`.venv/bin/python scripts/benchmark_studio.py`. Add `--audio sample.wav --language en`
+for one cold and three warm Whisper runs in an isolated library.
 
 The library lives in `~/.speaker-transcribe/recordings` on the Streamlit host.
 Override with `SPEAKER_LIBRARY`. Docker Compose uses `./data/.speaker-transcribe`
