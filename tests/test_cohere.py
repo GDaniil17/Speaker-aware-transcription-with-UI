@@ -1,5 +1,6 @@
 """Cohere decodes short windows cut at pauses, and the loop guard trims repeats."""
 
+import sys
 import wave
 
 import numpy as np
@@ -156,9 +157,17 @@ def test_batched_windows_give_the_same_segments_in_order(tmp_path, monkeypatch):
     spans = quiet_spans(frame_energy(path), 70.0)
     assert len(spans) == 3
 
+    from types import SimpleNamespace
+
     import torch
 
     monkeypatch.setattr(torch.mps, "empty_cache", lambda: None)  # no MPS on CI runners
+    # CI installs no Transformers; the fakes below stand in for what it would load.
+    monkeypatch.setitem(
+        sys.modules,
+        "transformers",
+        SimpleNamespace(AutoModelForSpeechSeq2Seq=None, AutoProcessor=None),
+    )
     monkeypatch.setattr(cohere, "engine_available", lambda name: True)
     monkeypatch.setattr(cohere, "model_repos", lambda *a: [("repo", [])])
 
