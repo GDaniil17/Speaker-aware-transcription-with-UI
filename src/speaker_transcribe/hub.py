@@ -57,7 +57,15 @@ def repo_in_cache(repo_id: str) -> bool:
     try:
         from huggingface_hub import scan_cache_dir
 
-        return repo_id in {repo.repo_id for repo in scan_cache_dir().repos}
+        # Interrupted snapshots can contain just the tokenizer or config.
+        return any(
+            file.file_path.suffix
+            in {".npz", ".safetensors", ".bin", ".pt", ".onnx", ".nemo", ".pth"}
+            for repo in scan_cache_dir().repos
+            if repo.repo_id == repo_id
+            for revision in repo.revisions
+            for file in revision.files
+        )
     except Exception:
         return False
 

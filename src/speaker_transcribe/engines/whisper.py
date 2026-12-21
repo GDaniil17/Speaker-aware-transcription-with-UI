@@ -13,6 +13,7 @@ from speaker_transcribe.engines.common import ProgressBarFn, ProgressFn, cached_
 from speaker_transcribe.hub import ensure_whisper_model_downloaded
 from speaker_transcribe.runtime import perf_cores
 from speaker_transcribe.transcript import TranscriptSegment, speaker_for
+from speaker_transcribe.vocabulary import prompt
 
 
 def transcribe_mlx(
@@ -43,9 +44,9 @@ def transcribe_mlx(
         logprob_threshold=settings.log_prob_threshold,
         no_speech_threshold=settings.no_speech_threshold,
         condition_on_previous_text=settings.condition_on_previous_text,
-        initial_prompt=settings.initial_prompt,
+        initial_prompt=prompt(settings),
         hallucination_silence_threshold=settings.hallucination_silence_threshold,
-        word_timestamps=False,
+        word_timestamps=settings.word_timestamps,
         verbose=None,
     )
 
@@ -58,7 +59,8 @@ def transcribe_mlx(
         if not text:
             continue
         speaker = speaker_for(seg["start"], seg["end"], diar, sp_map)
-        yield TranscriptSegment(seg["start"], seg["end"], speaker, text)
+        words = [(w["start"], w["end"], w["word"]) for w in seg.get("words") or ()]
+        yield TranscriptSegment(seg["start"], seg["end"], speaker, text, words or None)
 
     if on_progress:
         on_progress("Transcribing", 1.0, 0.0)
@@ -115,10 +117,10 @@ def transcribe_faster_whisper(
         log_prob_threshold=settings.log_prob_threshold,
         no_speech_threshold=settings.no_speech_threshold,
         condition_on_previous_text=settings.condition_on_previous_text,
-        initial_prompt=settings.initial_prompt,
+        initial_prompt=prompt(settings),
         repetition_penalty=settings.repetition_penalty,
         no_repeat_ngram_size=settings.no_repeat_ngram_size,
-        word_timestamps=False,
+        word_timestamps=settings.word_timestamps,
         vad_filter=settings.vad_filter,
         hallucination_silence_threshold=settings.hallucination_silence_threshold,
         batch_size=settings.batch_size,
@@ -139,7 +141,8 @@ def transcribe_faster_whisper(
         if not text:
             continue
         speaker = speaker_for(seg.start, seg.end, diar, sp_map)
-        yield TranscriptSegment(seg.start, seg.end, speaker, text)
+        words = [(w.start, w.end, w.word) for w in getattr(seg, "words", None) or ()]
+        yield TranscriptSegment(seg.start, seg.end, speaker, text, words or None)
 
     if on_progress:
         on_progress("Transcribing", 1.0, 0.0)

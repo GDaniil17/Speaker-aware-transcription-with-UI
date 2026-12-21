@@ -184,3 +184,25 @@ def test_transcription_failure_cancels_diarization(monkeypatch, tmp_path):
     with pytest.raises(ValueError, match="model missing"):
         pipeline._transcribe_while_diarizing(wav, settings, None, None)
     assert stopped == ["_DiarizationCancelled"]
+
+
+def test_word_timing_offsets_for_split_and_grouped_segments():
+    from speaker_transcribe.transcript import emit_segment, timed_groups
+
+    words = [(0.1, 0.5, "Hello"), (0.7, 1.0, "world")]
+    diar = [
+        {"start": 10.0, "end": 10.6, "speaker": "A"},
+        {"start": 10.6, "end": 11.0, "speaker": "B"},
+    ]
+    speakers = {"A": "Anna", "B": "Dan"}
+    pending = DeferredDiarization()
+    (split,) = split_by_speaker(0.1, 1.0, "Hello world", words, pending, {})
+    rows = pipeline._unit_segments([_row(split)], 10, diar, speakers)
+    assert [r.words for r in rows] == [[(10.1, 10.5, "Hello")], [(10.7, 11.0, "world")]]
+    ((a, b, text, timings),) = timed_groups(words)
+    whole = emit_segment(a, b, text, pending, {}, timings)
+    (result,) = pipeline._unit_segments([_row(whole)], 10, diar, speakers)
+    assert result.speaker == "Anna"
+    assert result.words == [(10.1, 10.5, "Hello"), (10.7, 11.0, "world")]
+    result.shift(5)
+    assert result.words[0] == (15.1, 15.5, "Hello")

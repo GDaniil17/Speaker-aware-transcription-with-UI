@@ -164,7 +164,24 @@ def diarize(
     on_progress: ProgressBarFn | None = None,
 ):
     # The shared pyannote pipeline changes device and state during inference.
+    from speaker_transcribe.catalog import SPEECH_REPOS
+
     with _pipeline_lock:
+        if settings.diarization_model == SPEECH_REPOS["nemotron"]:
+            from speaker_transcribe.engines.speech import SpeechWorker
+
+            key = (settings.diarization_model, settings.diarization_device)
+            if key not in _PIPELINES:
+                _PIPELINES.clear()
+                log(progress, "Loading Nemotron 3 Diarization…")
+                _PIPELINES[key] = SpeechWorker("nemotron", settings.diarization_device, on_progress)
+            turns = _PIPELINES[key].request(wav_path)
+            segments = [
+                {"start": r["Start"], "end": r["End"], "speaker": r["Speaker"]} for r in turns
+            ]
+            speakers = {r["Speaker"]: f"Speaker {r['Speaker'] + 1}" for r in turns}
+            log(progress, f"Diarization done — {len(speakers)} speaker(s) found.")
+            return segments, speakers
         return _diarize(wav_path, settings, progress, on_progress)
 
 

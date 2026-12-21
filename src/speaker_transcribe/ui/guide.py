@@ -16,23 +16,26 @@ from speaker_transcribe.catalog import (
     PARAKEET_LANGUAGES,
     QWEN3_ASR_LANGUAGES,
     SENSEVOICE_LANGUAGES,
+    VOXTRAL_LANGUAGES,
     WHISPER_LANGUAGES,
     gigaam_languages,
     gigaam_version,
 )
 from speaker_transcribe.guide import (
-    DOWNLOAD_GB,
     GROUPS,
+    M4_PEAK_GIB,
     OTHER,
     PROFILES,
     Pick,
+    estimated_bytes,
     group_for,
     minutes_per_hour,
     picks_for,
     speed,
 )
 from speaker_transcribe.runtime import hardware_profile
-from speaker_transcribe.ui.i18n import tr
+from speaker_transcribe.ui.formatting import format_size
+from speaker_transcribe.ui.i18n import is_russian, tr
 
 PROFILE_LABELS = {"cpu": "CPU only", "mlx": "Mac with Apple chip", "cuda": "NVIDIA GPU"}
 
@@ -40,6 +43,8 @@ ENGINE_LANGUAGES: dict[str, dict[str, str]] = {
     "whisper": WHISPER_LANGUAGES,
     "gigaam": GIGAAM_MULTILINGUAL_V2_LANGUAGES,
     "cohere": COHERE_LANGUAGES,
+    "canary": PARAKEET_LANGUAGES,
+    "voxtral": VOXTRAL_LANGUAGES,
     "parakeet": PARAKEET_LANGUAGES,
     "qwen3-asr": QWEN3_ASR_LANGUAGES,
     "sensevoice": SENSEVOICE_LANGUAGES,
@@ -63,9 +68,53 @@ def speed_text(pick: Pick, profile: str) -> str:
     )
 
 
-def _size_text(pick: Pick) -> str:
-    size = DOWNLOAD_GB.get((pick.engine, pick.model))
-    return tr("{size} GB download").format(size=f"{size:g}") if size else ""
+def _peak(model: str) -> str:
+    peak = M4_PEAK_GIB.get(model.split("/")[-1])
+    if not peak:
+        return "—"
+    return (
+        f"{peak:.2f} GiB".replace(".", ",").replace("GiB", "ГиБ")
+        if is_russian()
+        else f"{peak:.2f} GiB"
+    )
+
+
+def _size_text(pick: Pick, profile: str) -> str:
+    size = estimated_bytes(pick.engine, pick.model, profile)
+    text = tr("Disk") + f" ≈ {format_size(size)}" if size else ""
+    if profile == "mlx" and pick.model in M4_PEAK_GIB:
+        text += " · " + tr("Peak RAM on M4 Pro") + " " + _peak(pick.model)
+    return text
+
+
+def _resources(profile: str) -> None:
+    st.caption(
+        tr(
+            "Approximate disk sizes vary by backend. RAM is the measured peak of one M4 "
+            "Pro worker on short clips or full meetings for diarization. A dash means "
+            "unmeasured."
+        )
+    )
+    rows = []
+    for key, engine in ENGINES.items():
+        for model in engine.models:
+            if model == "turbo":
+                continue
+            rows.append((key, engine.label, model))
+    rows.append(("pyannote", "pyannote", "speaker-diarization-community-1"))
+    rows.append(("nemotron", "NVIDIA", "Nemotron-3-Diarization"))
+    data = []
+    for key, label, model in rows:
+        size = estimated_bytes(key, model, profile)
+        data.append(
+            {
+                tr("Engine"): label,
+                tr("Model"): model,
+                tr("Disk"): "≈ " + format_size(size) if size else "—",
+                tr("Peak RAM on M4 Pro"): _peak(model),
+            }
+        )
+    st.dataframe(data, hide_index=True, use_container_width=True)
 
 
 def apply_pick(pick: Pick, language: str | None) -> None:
@@ -127,7 +176,7 @@ def _pick_card(pick: Pick, profile: str, language: str | None, best: bool, index
         title = ("★ " if best else "") + pick_label(pick)
         st.markdown(f"**{title}**" if best else title)
         st.write(tr(pick.why))
-        facts = [speed_text(pick, profile), _size_text(pick)]
+        facts = [speed_text(pick, profile), _size_text(pick, profile)]
         st.caption(" · ".join(fact for fact in facts if fact))
         if profile == hardware_profile() and st.button(
             tr("Use this"),
@@ -217,10 +266,11 @@ def _guide_body(language: str | None) -> None:
         or detected
     )
     options = _language_options()
-    by_language, overview, engines, sources = st.tabs(
+    by_language, overview, resources, engines, sources = st.tabs(
         [
             tr("By language"),
             tr("All languages"),
+            tr("Disk and RAM"),
             tr("Engine languages"),
             tr("Where the numbers come from"),
         ]
@@ -236,6 +286,8 @@ def _guide_body(language: str | None) -> None:
         _by_language(profile, choice)
     with overview:
         _overview(profile)
+    with resources:
+        _resources(profile)
     with engines:
         _engine_languages()
     with sources:

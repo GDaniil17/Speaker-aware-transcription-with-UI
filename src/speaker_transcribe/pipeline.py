@@ -74,12 +74,15 @@ def _unit_segments(rows, offset: float, diar: list[dict], sp_map: dict) -> list[
         if speaker == PENDING_SPEAKER:
             words = row[4] if len(row) > 4 else None
             attributed = list(attribute_pending(start, end, text, words, local, sp_map))
+            if len(row) > 5:
+                attributed[0].words = row[5]
         else:
-            attributed = [TranscriptSegment(start, end, speaker, text)]
-        segments.extend(
-            TranscriptSegment(seg.start + offset, seg.end + offset, seg.speaker, seg.text)
-            for seg in attributed
-        )
+            attributed = [
+                TranscriptSegment(start, end, speaker, text, row[4] if len(row) > 4 else None)
+            ]
+        for seg in attributed:
+            seg.shift(offset)
+            segments.append(seg)
     return segments
 
 
@@ -196,7 +199,7 @@ def asr_runs_on_cpu(settings: Settings) -> bool:
         from speaker_transcribe.runtime import parakeet_backend
 
         return parakeet_backend() == "onnx"
-    return settings.engine in ("cohere", "sensevoice")
+    return settings.engine in ("cohere", "sensevoice", "canary", "voxtral")
 
 
 def parallel_diarization_enabled(settings: Settings) -> bool:
@@ -322,10 +325,13 @@ def run_pipeline(
 
 
 def _finish(result, settings: Settings, progress) -> list[TranscriptSegment]:
+    if settings.dictionary:
+        from speaker_transcribe.vocabulary import apply
+
+        apply(result, settings.dictionary)
     if settings.start:
         for seg in result:
-            seg.start += settings.start
-            seg.end += settings.start
+            seg.shift(settings.start)
 
     log(progress, f"Done — {len(result)} transcript segment(s).")
     return result

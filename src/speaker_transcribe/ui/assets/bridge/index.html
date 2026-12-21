@@ -31,7 +31,7 @@ addEventListener('message', ({source,data}) => {
     send('setFrameHeight', {height:args.height});
   } else {
     sendTheme();
-    frame.contentWindow.postMessage({type:'ack',rev:args.rev,failed:args.failed},'*');
+    frame.contentWindow.postMessage({type:'ack',rev:args.rev,failed:args.failed,document:args.document},'*');
   }
 });
 send('componentReady', {apiVersion:1});

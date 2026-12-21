@@ -7,7 +7,7 @@ Every engine produces timed text; these helpers turn it into
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass
@@ -18,6 +18,13 @@ class TranscriptSegment:
     end: float
     speaker: str
     text: str
+    words: list[tuple[float, float, str]] | None = field(default=None, compare=False)
+
+    def shift(self, offset):
+        self.start += offset
+        self.end += offset
+        if self.words and offset:
+            self.words = [(a + offset, b + offset, w) for a, b, w in self.words]
 
 
 # Speaker of a segment whose attribution waits for diarization to finish.
@@ -79,14 +86,15 @@ def emit_segment(
     text: str,
     diar: list[dict],
     sp_map: dict,
+    timings=None,
 ) -> TranscriptSegment | None:
     """Build a speaker-attributed segment, or None when the text is empty."""
     text = (text or "").strip()
     if not text:
         return None
-    if isinstance(diar, DeferredDiarization):
+    if isinstance(diar, DeferredDiarization) and not timings:
         return PendingSegment(start, end, PENDING_SPEAKER, text)
-    return TranscriptSegment(start, end, speaker_for(start, end, diar, sp_map), text)
+    return TranscriptSegment(start, end, speaker_for(start, end, diar, sp_map), text, timings)
 
 
 def split_by_speaker(
@@ -110,6 +118,7 @@ def split_by_speaker(
     if not diar or not words:
         seg = emit_segment(start, end, text, diar, sp_map)
         if seg:
+            seg.words = words or None
             yield seg
         return
     runs: list[tuple[str, list[tuple[float, float, str]]]] = []
@@ -122,10 +131,12 @@ def split_by_speaker(
             runs.append((speaker, [(w_start, w_end, word)]))
     if len(runs) == 1:
         # One speaker throughout: keep the model's own text, punctuation and all.
-        yield TranscriptSegment(start, end, runs[0][0], text)
+        yield TranscriptSegment(start, end, runs[0][0], text, words)
         return
     for speaker, run in runs:
-        yield TranscriptSegment(run[0][0], run[-1][1], speaker, join_tokens([w[2] for w in run]))
+        yield TranscriptSegment(
+            run[0][0], run[-1][1], speaker, join_tokens([w[2] for w in run]), run
+        )
 
 
 def join_tokens(tokens: list[str]) -> str:
@@ -135,13 +146,13 @@ def join_tokens(tokens: list[str]) -> str:
     return sep.join(t.strip() for t in tokens if t.strip()).strip()
 
 
-def group_words(
+def timed_groups(
     words: list[tuple[float, float, str]],
     gap: float = 0.6,
     max_chars: int = 240,
     *,
     join: Callable[[list[str]], str] = join_tokens,
-) -> Iterator[tuple[float, float, str]]:
+) -> Iterator[tuple[float, float, str, list[tuple[float, float, str]]]]:
     """Merge word/char timestamps into readable segments.
 
     Breaks on sentence-ending punctuation, a silence gap longer than `gap`
@@ -149,9 +160,9 @@ def group_words(
     """
     cur: list[tuple[float, float, str]] = []
 
-    def flush() -> Iterator[tuple[float, float, str]]:
+    def flush() -> Iterator[tuple[float, float, str, list[tuple[float, float, str]]]]:
         if cur:
-            yield cur[0][0], cur[-1][1], join([w[2] for w in cur])
+            yield cur[0][0], cur[-1][1], join([w[2] for w in cur]), cur
 
     for i, w in enumerate(words):
         cur.append(w)
@@ -162,3 +173,9 @@ def group_words(
             yield from flush()
             cur = []
     yield from flush()
+
+
+def group_words(words, gap=0.6, max_chars=240, *, join=join_tokens):
+    """Compatibility view for callers that only need line boundaries and text."""
+    for start, end, text, _ in timed_groups(words, gap, max_chars, join=join):
+        yield start, end, text

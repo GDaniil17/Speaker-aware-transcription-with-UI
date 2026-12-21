@@ -38,7 +38,7 @@ import time
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import asynccontextmanager
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -114,7 +114,9 @@ def _run(kwargs: dict) -> tuple[list[dict], float]:
 
     started = time.monotonic()
     segments = run_pipeline(Settings(**kwargs))
-    return [asdict(s) for s in segments], time.monotonic() - started
+    return [
+        {k: v for k, v in vars(s).items() if k != "words"} for s in segments
+    ], time.monotonic() - started
 
 
 def _warm_up(kwargs: dict) -> str:
@@ -287,6 +289,8 @@ def _settings(engine, model, language, diarize, min_speakers, max_speakers, path
         raise HTTPException(400, f"Unknown {spec.label} model {model!r}")
     code = None if language == "auto" else language
     languages = gigaam_languages(model) if engine == "gigaam" else spec.languages
+    if engine == "canary" and not code:
+        raise HTTPException(400, "Canary requires a source language")
     if languages is None:
         code = None  # the engine detects the language itself
     elif code is not None and code not in languages:

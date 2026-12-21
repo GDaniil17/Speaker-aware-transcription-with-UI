@@ -9,10 +9,10 @@ own computer. Recordings never leave your machine: no cloud API, no account.
 
 Whisper (or another local speech-recognition engine) writes the text, and
 [pyannote](https://github.com/pyannote/pyannote-audio) figures out the speakers. You
-check the result next to the video, fix names or lines, and download TXT, SRT, VTT or
-JSON.
+check the result next to the video, fix names or lines, and download TXT, SRT, VTT,
+JSON, DOCX or Markdown.
 
-![Studio with pinned history, one-click transcript download, waveform and speaker labels](docs/screenshots/transcript-editor.png)
+![Studio with pinned history, playback controls, a bookmarked quote and a comment](docs/screenshots/transcript-editor.png)
 
 ## Features
 
@@ -21,9 +21,9 @@ JSON.
   them or reassign a line in the editor.
 - **Interactive transcript.** Click a timestamp to jump there; the video shows live
   captions; edit any line in place.
-- **Subtitles and data.** Export `.txt`, `.srt`, `.vtt` or `.json`, with or without
+- **Subtitles and data.** Export `.txt`, `.srt`, `.vtt`, `.json`, `.docx` or `.md`, with or without
   speaker names.
-- **Six engines.** Whisper (99 languages), NVIDIA Parakeet, Qwen3-ASR, Cohere
+- **Eight engines.** Whisper (99 languages), NVIDIA Parakeet, Canary 1B v2, Voxtral Mini 4B Realtime, Qwen3-ASR, Cohere
   Transcribe 2, SenseVoice and GigaAM (v4 for Russian and English, Multilingual-v2 for
   21 languages, v3 / v2 for Russian).
 - **Uses your hardware.** Apple Silicon GPU via MLX, NVIDIA GPUs via CUDA, or the CPU.
@@ -160,6 +160,8 @@ does too unless speaker identification is using it.
 
 ### Turning on speaker identification
 
+In full mode, turn on speaker identification and select [NVIDIA Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization) to detect up to eight speakers without a token. The instructions below apply to pyannote.
+
 The speaker model ([pyannote/speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1))
 is free, but Hugging Face asks you to accept its terms before the first download:
 
@@ -175,7 +177,7 @@ You only need the token once. After the first run the model is cached in
 
 ## Using the app
 
-<img src="docs/screenshots/settings-sidebar.png" alt="Settings sidebar with engine, model, language, speaker options and the model guide" width="260" align="right">
+<img src="docs/screenshots/settings-sidebar.png" alt="Settings with GigaAM, model sizes, storage management and Nemotron speaker detection" width="260" align="right">
 
 1. **Pick an engine and a model** in the sidebar. Whisper `large-v3-turbo` is a good
    default. Click **Download model** the first time: the button shows how much will be
@@ -214,8 +216,30 @@ You only need the token once. After the first run the model is cached in
    resets overrides.
    Duplicate names are numbered. The ZIP excludes source media.
 
-Turn off **Settings → Customize ZIP** to download the whole library in all four
+Turn off **Settings → Customize ZIP** to download the whole library in the four original
 formats (TXT, SRT, VTT and JSON) in one click, regardless of search.
+
+For DOCX or Markdown, choose the format next to **Download transcript** or in **Configure ZIP**.
+
+### Review, compare and restore
+
+- **Review** jumps to the next repeated, overlapping, unusually dense or empty line,
+  or a pause of at least 12 seconds. These are local editing hints, not confidence scores.
+- **••• → Compare models** runs up to three downloaded models sequentially on the same
+  selection of up to three minutes. The latest comparison is kept with the recording.
+  Listen to the clip, inspect differences and optionally supply a reference for word error rate.
+  Speed includes loading. Peak RAM, when available, samples Studio and its workers, excluding
+  dedicated GPU memory. **Run on whole recording** uses the chosen model on the full file.
+- Click a line and **Reprocess selection**. Adjust the first and last lines, preview the
+  result and select **Replace selection**. Use Split to refine the boundaries. Speakers
+  are assigned by overlap with existing turns. Check multi-speaker results before replacing.
+- **••• → Versions** saves snapshots manually, previews differences and restores earlier
+  transcripts. Reprocessing, replacing lines and restoring automatically back up the
+  previous transcript and edits without copying audio. Deleting the recording deletes its versions.
+
+To time local editing and exports on 1,200 lines, run
+`.venv/bin/python scripts/benchmark_studio.py`. Add `--audio sample.wav --language en`
+for one cold and three warm Whisper runs in an isolated library.
 
 The library lives in `~/.speaker-transcribe/recordings` on the Streamlit host.
 Override with `SPEAKER_LIBRARY`. Docker Compose uses `./data/.speaker-transcribe`
@@ -241,8 +265,27 @@ to *Settings* changes the interface language only, not the recording language.
 
 Search within a recording, then replace one match or all matches. Place the caret
 inside a line to split it. Split times are estimated from the caret position.
-Merging retains the first speaker. Undo and redo apply to the current editor
-and reset when switching recordings. Sort by date, name or duration. Use the
+Merging retains the first speaker. Undo and redo survive recording switches in the
+same tab while browser session storage is available. Use versions for long-term history.
+
+- **Click a word** to seek. Playback highlights the current word. For Whisper,
+  enable **Advanced Whisper parameters → Word timestamps** before transcription.
+  This slower option is off by default. Edited lines and recordings without
+  word timestamps use estimates based on text position.
+- Enable **Editor tools → Edit timecodes**, select a line and drag the gold
+  handles on the waveform. The handles are hidden by default. Zoom in with **+** for finer control.
+- **Editor tools** includes speaker and bookmark filters, continuous text and
+  speaker merging. Merging reassigns all lines from the left speaker to the right.
+  Search and replace follow filters. Downloads include the complete transcript.
+- Click **☆** to bookmark a line or select a line and click **Comment**.
+  Notes and bookmarks stay in the local draft and are excluded from exports.
+- Choose **0.5–3×** playback and optional pause after each line below the player.
+  Use **⛶** for full screen.
+- Outside input fields in the editor, press **Space** to play or pause, **← / →**
+  to seek five seconds, **↑ / ↓** to select lines, **B** to bookmark and **F**
+  for full screen. **Ctrl/⌘ + F** opens search.
+
+Sort by date, name or duration. Use the
 ••• menu to rename a recording. Click **×** beside any recording and confirm
 to delete its local copy, transcript, edits, waveform cache and playback previews.
 The imported original and shared models stay in place. Older items may lack duration data.
@@ -260,11 +303,35 @@ media endpoint. Larger recordings and other oversized formats use audio-only
 previews. An MP3 fallback is available when the browser cannot decode video.
 Keep static serving enabled for audio previews.
 
+### Reprocessing and dictionaries
+
+Select words within a line and click **Reprocess selection**. Times use model timestamps
+when available and character positions otherwise. Listen and adjust the boundaries in seconds. Preview
+the edited line before replacing it. The original is saved as a version.
+For multiple lines, select a range of complete lines up to three minutes.
+
+In **Settings → Dictionaries**, give the dictionary a name, enter one term or rule
+per line, then save and activate. For the CLI use UTF-8 TXT and `--dictionary terms.txt`.
+
+```text
+Anna Smith
+PostgreSQL
+post grass => PostgreSQL
+```
+
+**Whisper and Qwen3-ASR** receive terms and rule targets as comma-separated hints.
+Use plain text for a manual `--prompt`, e.g. `Anna Smith, PostgreSQL`, without
+instructions or JSON. Hints do not guarantee spelling. **All engines** apply
+case-insensitive whole-word or phrase replacements (`old => new`) once after ASR.
+GigaAM, Parakeet, Cohere, SenseVoice, Canary and Voxtral support replacements only.
+
 ## Engines and models
 
 | Engine | Model | Languages | Full mode (`--full`) |
 | --- | --- | --- | --- |
 | **Whisper** | `tiny` … `large-v3`, `large-v3-turbo`, `distil-*` | 99, multilingual | included |
+| [Canary 1B v2](https://huggingface.co/nvidia/canary-1b-v2) | `canary-1b-v2` | 25, select the language. Translation to or from English | Install engine |
+| [Voxtral Mini 4B Realtime](https://huggingface.co/mistralai/Voxtral-Mini-4B-Realtime-2602) | `Voxtral-Mini-4B-Realtime-2602` | 13, auto-detected. File mode | Install engine |
 | **Parakeet** (NVIDIA) | `parakeet-tdt-0.6b-v3` | 25 European, auto-detected | included |
 | **Qwen3-ASR** | `Qwen3-ASR-1.7B` + forced aligner | 30 | installed by default; replaced by Cohere if you install it |
 | **Cohere Transcribe 2** | `cohere-transcribe-2.0`, `cohere-transcribe-2.0-nano` | 14 including Japanese, auto-detection available | **Install engine** in the app; replaces Qwen3-ASR |
@@ -360,6 +427,18 @@ Notes:
 See [Mac file queue benchmarks](docs/mac-file-queue.md) for timings with one, two and four processes.
 
 ## Command line
+
+Canary, Voxtral and Nemotron share an isolated `.venv-speech` environment.
+Install it in full mode or via uv from the project root.
+Canary and Voxtral timestamps follow audio windows and are approximate.
+The last command measures one cold and three warm runs on your recording.
+
+```bash
+uv run --no-sync python -m speaker_transcribe.speech_env
+uv run --no-sync transcribe --input interview.wav --engine canary --language en --diarizer nemotron
+uv run --no-sync transcribe --input interview.wav --engine voxtral --no-diarize
+uv run --no-sync python scripts/benchmark_studio.py --audio interview.wav --engine canary --language en --nemotron
+```
 
 Available after `./run.sh --full` (or `uv sync`):
 

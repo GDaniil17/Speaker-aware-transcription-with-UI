@@ -57,15 +57,50 @@ SPEED: dict[tuple[str, str], dict[str, float]] = {
 
 # Approximate one-time download, GB (measured from the model repositories).
 DOWNLOAD_GB: dict[tuple[str, str], float] = {
-    ("gigaam", "gigaam-v4-rnnt"): 0.5,
+    ("gigaam", "gigaam-v4-rnnt"): 0.49,
+    ("gigaam", "gigaam-v4-ctc"): 0.475,
+    ("canary", "canary-1b-v2"): 3.92,
+    ("voxtral", "Voxtral-Mini-4B-Realtime-2602"): 8.87,
+    ("pyannote", "speaker-diarization-community-1"): 0.034,
+    ("nemotron", "Nemotron-3-Diarization"): 0.397,
+    ("whisper", "tiny"): 0.076,
+    ("whisper", "base"): 0.145,
+    ("whisper", "small"): 0.485,
+    ("whisper", "medium"): 1.53,
+    ("whisper", "large-v3"): 3.1,
+    ("whisper", "turbo"): 1.6,
+    ("whisper", "distil-large-v3"): 1.52,
+    ("whisper", "distil-large-v3.5"): 1.52,
+    ("whisper", "distil-medium.en"): 0.79,
+    ("whisper", "distil-small.en"): 0.335,
     ("gigaam", "gigaam-multilingual-v2-rnnt"): 1.6,
     ("parakeet", PARAKEET_MODEL): 0.67,
     ("cohere", "cohere-transcribe-2.0"): 4.0,
     ("cohere", "cohere-transcribe-2.0-nano"): 0.9,
-    ("qwen3-asr", QWEN3_ASR_MODEL): 6.1,
+    ("qwen3-asr", QWEN3_ASR_MODEL): 6.54,
     ("whisper", "large-v3-turbo"): 1.6,
-    ("sensevoice", SENSEVOICE_MODEL): 0.9,
+    ("sensevoice", SENSEVOICE_MODEL): 0.946,
 }
+
+
+# Sampled macOS physical footprint (GiB), one MPS worker on M4 Pro.
+# FLEURS short clips for ASR, full AMI meetings for diarization.
+M4_PEAK_GIB = {
+    "gigaam-v4-rnnt": 3.87,
+    "canary-1b-v2": 4.92,
+    "Voxtral-Mini-4B-Realtime-2602": 9.62,
+    "Nemotron-3-Diarization": 3.68,
+}
+
+
+def estimated_bytes(engine: str, model: str, backend: str = "auto") -> int | None:
+    name = model.split("/")[-1]
+    if engine == "gigaam" and name.startswith(("gigaam-v2-", "gigaam-v3-")):
+        return 230_000_000
+    if engine == "parakeet" and backend in ("mlx", "nemo", "cuda"):
+        return 2_510_000_000 if backend == "mlx" else 5_730_000_000
+    gb = DOWNLOAD_GB.get((engine, name))
+    return round(gb * 1e9) if gb else None
 
 
 def speed(pick: Pick, profile: str) -> float | None:

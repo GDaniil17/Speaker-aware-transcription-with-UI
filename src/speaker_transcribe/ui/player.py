@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import html
 import json
 from functools import cache
@@ -10,6 +11,7 @@ from pathlib import Path
 import streamlit as st
 import streamlit.components.v1 as components
 
+from speaker_transcribe.documents import DOCUMENTS
 from speaker_transcribe.transcript import TranscriptSegment
 from speaker_transcribe.ui.i18n import tr
 from speaker_transcribe.ui.media import audio_fallback_urls, managed_video, player_src
@@ -37,7 +39,39 @@ def _asset(name: str) -> str:
 def _labels() -> dict[str, str]:
     """Interface text used inside the component, in the current language."""
     return {
+        "options": tr("Editor tools"),
+        "speed": tr("Playback speed"),
+        "stop": tr("Pause after each line"),
+        "everyone": tr("All speakers"),
+        "starred": tr("Bookmarks only"),
+        "bookmark": tr("Bookmark"),
+        "note": tr("Comment"),
+        "combine": tr("Merge speakers"),
+        "into": tr("Keep speaker"),
+        "fromSpeaker": tr("Reassign all lines from"),
+        "flow": tr("Continuous text"),
+        "full": tr("Full screen"),
+        "leave": tr("Exit full screen"),
+        "keys": tr("Keyboard shortcuts"),
+        "skip": tr("Back / forward 5 s"),
+        "play": tr("Play / pause"),
+        "editTimes": tr("Edit timecodes"),
+        "adjust": tr("Adjust line on waveform"),
+        "approx": tr("Approximate word timing"),
+        "exact": tr("Model word timing"),
+        "noMatch": tr("No matching lines"),
+        "next": tr("Previous / next line"),
+        "jump": tr("Click a word to seek"),
+        "noFull": tr("Full screen unavailable."),
         "download": tr("Download transcript"),
+        "retryLine": tr("Reprocess selection"),
+        "review": tr("Review"),
+        "repeat": tr("Repeated text"),
+        "overlap": tr("Overlapping lines"),
+        "fast": tr("Dense speech"),
+        "gap": tr("Long pause"),
+        "empty": tr("Empty line"),
+        "clearReview": tr("No flags"),
         "find": tr("Find in recording"),
         "replace": tr("Replace"),
         "newText": tr("Replace with"),
@@ -87,6 +121,7 @@ def player_html(
             "end": round(seg.end, 3),
             "spk": seg.speaker,
             "text": seg.text,
+            **({"words": seg.words} if seg.words else {}),
         }
         for seg in segments
     ]
@@ -132,7 +167,8 @@ def player_html(
         + '</small><button id="quickDownload"></button>'
         + f'<select id="format" aria-label="{html.escape(tr("Export options"))}">'
         + "".join(
-            f'<option value="{fmt}">{fmt.upper()}</option>' for fmt in ("txt", "srt", "vtt", "json")
+            f'<option value="{fmt}">{fmt.upper()}</option>'
+            for fmt in ("txt", "srt", "vtt", "json", *DOCUMENTS)
         )
         + "</select></div>"
         + f'<details id="options"><summary>{html.escape(tr("Export options"))}</summary>'
@@ -151,6 +187,7 @@ def player_html(
         + _asset("player.js")
         + _asset("editor.js")
         + _asset("wave.js")
+        + _asset("workspace.js")
         + "</script></body></html>"
     )
 
@@ -159,15 +196,31 @@ _editor = components.declare_component("recording_editor", path=str(ASSETS / "br
 
 
 def render_transcript(item):
-    key = "editor_" + item.uid
+    # Streamlit may replay a previous component value after a dialog rerun.
+    generation = item.generation
+    key = "editor_" + item.uid + generation
 
     def save():
-        value = st.session_state[key]
-        if value.get("reload"):
+        if generation != item.generation or not st.session_state.get(key):
+            return
+        value = dict(st.session_state[key])
+        if value.get("reload") or value.get("rev") == item.draft.get("rev"):
             return
         st.session_state["ack_" + item.uid] = True
         try:
+            action = value.pop("action", None)
             item.edit(value)
+            if action and action.get("format") in DOCUMENTS:
+                fmt = action["format"]
+                blob = DOCUMENTS[fmt](item.edited_segments(), value.get("include", True))
+                if isinstance(blob, str):
+                    blob = blob.encode()
+                st.session_state["file_" + item.uid] = {
+                    "name": action["name"],
+                    "bytes": base64.b64encode(blob).decode(),
+                }
+            elif action and "line" in action:
+                st.session_state["retry_line"] = (item.uid, action)
             st.session_state.pop("save_error_" + item.uid, None)
         except OSError as exc:
             st.session_state["save_error_" + item.uid] = str(exc)
@@ -203,7 +256,9 @@ def render_transcript(item):
     _editor(
         key=key,
         on_change=save,
+        document=st.session_state.pop("file_" + item.uid, None),
         identity=item.uid
+        + item.generation
         + tr("Speaker")
         + str((item.timeline or {}).get("completed_at", (item.timeline or {}).get("total", ""))),
         page=page,

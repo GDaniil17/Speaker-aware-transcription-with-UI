@@ -26,12 +26,11 @@ from queue import Empty, LifoQueue
 
 from speaker_transcribe.chunking import StalledError, format_clock
 from speaker_transcribe.config import Settings
+from speaker_transcribe.transcript import PENDING_SPEAKER, PendingSegment
 
 # One transcribed segment as it crosses the process boundary: start, end,
-# speaker, text. Kept as a plain tuple so this module stays free of model types
-# (and out of an import cycle with `engines`). A segment whose speaker waits for
-# diarization (`transcript.PendingSegment`) carries its word timestamps as a
-# fifth element.
+# speaker, text, optional word timings. Deferred whole-line attribution puts
+# display-only timings in slot six, leaving the speaker-splitting slot empty.
 Row = tuple
 
 LogFn = Callable[[str], None]
@@ -114,6 +113,9 @@ def _row(seg) -> Row:
     words = getattr(seg, "words", None)
     if words is None:
         return (seg.start, seg.end, seg.speaker, seg.text)
+    # Display-only timings must not change deferred speaker attribution.
+    if seg.speaker == PENDING_SPEAKER and not isinstance(seg, PendingSegment):
+        return (seg.start, seg.end, seg.speaker, seg.text, None, words)
     return (seg.start, seg.end, seg.speaker, seg.text, words)
 
 

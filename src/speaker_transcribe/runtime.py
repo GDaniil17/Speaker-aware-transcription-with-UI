@@ -186,6 +186,10 @@ def gigaam_available() -> bool:
 
 def engine_available(engine: str) -> bool:
     """Whether the packages for `engine` are installed."""
+    if engine in ("canary", "voxtral", "nemotron"):
+        from speaker_transcribe.speech_env import ready
+
+        return ready()
     if engine == "whisper":
         return True
     if engine == "parakeet":

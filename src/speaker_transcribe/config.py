@@ -43,6 +43,7 @@ class Settings:
     diarization_model: str = DIARIZATION_MODEL
     language: str | None = None  # None = auto-detect
 
+    translation_target: str | None = None
     diarize: bool = True
     # Two-channel calls: "mix" (mono + diarization), "split" (one speaker per
     # channel), "auto" (split only when the channels hold different speakers).
@@ -56,7 +57,9 @@ class Settings:
     silence_filter: str = "off"  # optional pre-ASR detector: silero or gigaam
     temperature: float | tuple[float, ...] = (0.0, 0.2, 0.4, 0.6, 0.8, 1.0)
     condition_on_previous_text: bool = True
+    dictionary: str = ""
     initial_prompt: str | None = None
+    word_timestamps: bool = False
     compression_ratio_threshold: float | None = 2.4
     log_prob_threshold: float | None = -1.0
     no_speech_threshold: float | None = 0.6
@@ -105,7 +108,7 @@ class Settings:
             dev, ct = detect_device()
             if (
                 not self.device
-                and self.engine in ("cohere", "qwen3-asr")
+                and self.engine in ("cohere", "qwen3-asr", "canary", "voxtral")
                 and dev == "cpu"
                 and mps_available()
             ):

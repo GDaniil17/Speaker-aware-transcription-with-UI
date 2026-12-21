@@ -62,12 +62,14 @@ function selectRow(index,offset=0){
   split.disabled=offset<=0 || offset>=SEGS[index].text.length;
   merge.disabled=index>=SEGS.length-1;
   hint.textContent=LABELS.hint;
+  selectionChanged();
 }
 function mark() {
   matches=[];
   if(query.value){
     const regex=new RegExp(query.value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'giu');
     SEGS.forEach((s,i)=>{
+      if(rows[i]?.hidden) return;
       for(const m of s.text.matchAll(regex)) matches.push({i,at:m.index,len:m[0].length});
     });
   }
@@ -101,6 +103,7 @@ query.onkeydown=e=>{if(e.key==='Enter')navigate(e.shiftKey?-1:1)};
 function substitute(every){
   for(const {i,at,len} of (every?matches.slice().reverse():[matches[cursor]])){
     const s=SEGS[i];
+    delete s.words;
     s.text=s.text.slice(0,at)+replacement.value+s.text.slice(at+len);
   }
   commit(selected);
@@ -110,18 +113,23 @@ function splitLine(){
   const s=SEGS[selected], left=s.text.slice(0,caret).trimEnd(), right=s.text.slice(caret).trimStart();
   const t=Math.round((s.start+(s.end-s.start)*caret/s.text.length)*1000)/1000;
   if(!left || !right || t<=s.start || t>=s.end) return;
-  SEGS.splice(selected,1,{...s,end:t,text:left},{...s,start:t,text:right});
+  delete s.words;
+  SEGS.splice(selected,1,{...s,end:t,text:left},{spk:s.spk,end:s.end,start:t,text:right});
   commit(selected+1);
 }
 function mergeLine(){
   const a=SEGS[selected], b=SEGS[selected+1];
   if(a.spk!==b.spk && !confirm(LABELS.confirm))return;
+  delete a.words;
+  if (b.star) a.star = true;
+  if (b.note) a.note = [a.note,b.note].filter(Boolean).join('\n');
   SEGS.splice(selected,2,{...a,end:Math.max(a.end,b.end),text:a.text.trimEnd()+' '+b.text.trimStart()});
   commit(selected);
 }
 function commit(index){
   structured=true;
   renderTranscript();
+  if(rows[index].hidden)return saveDraft();
   selectRow(index);
   rows[index].scrollIntoView({block:'nearest'});
   saveDraft();
@@ -133,6 +141,56 @@ function snapshot(){
 const original=initialRows;
 const historyStack=[snapshot()];
 let step=0;
+// Only restore history for the same recording and exact saved draft.
+const historyKey='studio.undo.'+FILE.id;
+let historyTimer;
+// Store just the difference from the adjacent snapshot. A single edited
+// character should not make a long recording lose its entire undo stack.
+function deltaBetween(a,b){
+  const limit=Math.min(a.length,b.length);
+  let i=0,tail=0;
+  while(i<limit && a[i]===b[i])i++;
+  while(tail<limit-i && a[a.length-tail-1]===b[b.length-tail-1])tail++;
+  return [i,a.length-tail,b.slice(i,b.length-tail)];
+}
+function chain(direction,budget){
+  const deltas=[];
+  for(let i=step;historyStack[i+direction];i+=direction){
+    const patch=deltaBetween(historyStack[i],historyStack[i+direction]);
+    budget-=patch[2].length;
+    if(budget<0)break;
+    deltas.push(patch);
+  }
+  return deltas;
+}
+function storeHistory(){
+  if(!FILE.id || !revision) return;
+  try {
+    const back=chain(-1,350000),forward=chain(1,150000);
+    sessionStorage.setItem(historyKey,JSON.stringify({revision,back,forward}));
+  } catch { /* Storage may be disabled or full. In-memory undo still works. */ }
+}
+function queueHistory(){
+  clearTimeout(historyTimer);
+  historyTimer=setTimeout(storeHistory,400);
+}
+window.addEventListener('pagehide',storeHistory);
+function unpack(patches){
+  let base=historyStack[0];
+  return patches.map(([start,end,insert])=>{
+    base=base.slice(0,start)+insert+base.slice(end);
+    JSON.parse(base);
+    return base;
+  });
+}
+try {
+  const prior=JSON.parse(sessionStorage.getItem(historyKey));
+  if (revision && prior?.revision===revision){
+    const back=unpack(prior.back),forward=unpack(prior.forward);
+    historyStack.splice(0,1,...back.reverse(),historyStack[0],...forward);
+    step=back.length;
+  }
+} catch { /* Ignore stale sessions. */ }
 function historyButtons(){
   undo.disabled=!step;
   redo.disabled=step===historyStack.length-1;
@@ -156,6 +214,7 @@ function restore(delta){
   structured=!!state.rows;
   SEGS.length=0;
   (state.rows||original).forEach((s,i)=>SEGS.push({...s,...changes[i]}));
+  SEGS.forEach((s,i)=>{if(changes[i] && changes[i].text!==original[i]?.text)delete s.words;});
   SPEAKERS.splice(0,SPEAKERS.length,...state.speakers);
   nameInput.value=state.name;
   include.checked=state.include;
@@ -164,13 +223,12 @@ function restore(delta){
   saveDraft(false);
 }
 document.addEventListener('keydown',e=>{
-  if(!(e.ctrlKey||e.metaKey)||[query,replacement].includes(e.target))return;
+  if(e.defaultPrevented||!(e.ctrlKey||e.metaKey)||[query,replacement].includes(e.target)||e.target.matches('textarea'))return;
   if(e.code==='KeyZ'||e.code==='KeyY'){
     e.preventDefault();restore(e.shiftKey||e.code==='KeyY'?1:-1);
   }
 });
 historyButtons();
-render();
 
 const findToggle = control('findToggle', '⌕  ' + LABELS.find, () => {
   showFind(!toolbar.classList.contains('searching'));
@@ -198,3 +256,64 @@ document.addEventListener('keydown', e => {
     findToggle.focus();
   }
 });
+
+// Review only on request. These are editing hints, not model confidence scores.
+function reviewFlags(segments) {
+  const flags = [];
+  let previous = '';
+  segments.forEach(({text,start,end}, i) => {
+    const clean = text.trim().toLowerCase().replace(/\s+/gu, ' ');
+    const reasons = [];
+    if (!clean) reasons.push(LABELS.empty);
+    if ((clean.length >= 10 && clean === previous) ||
+        /(?:^|\s)(\S{2,})(?:\s+\1){3,}(?:\s|$)/u.test(clean)) reasons.push(LABELS.repeat);
+    if (i && start < segments[i-1].end - 0.25) reasons.push(LABELS.overlap);
+    if (clean.length > Math.max(12, (end-start)*25)) reasons.push(LABELS.fast);
+    const gap = i ? start - segments[i-1].end : 0;
+    if (gap >= 12) reasons.push(LABELS.gap + ' · ' + fmt(gap));
+    if (reasons.length) flags.push({i, reason:reasons.join(' · '), time:gap >= 12 ? segments[i-1].end : start});
+    previous = clean;
+  });
+  return flags;
+}
+let reviewCursor = -1;
+const review = control('review', LABELS.review, () => {
+  const flags = reviewFlags(SEGS).filter(f=>!rows[f.i].hidden);
+  rows.forEach(row => row.classList.remove('flagged'));
+  flags.forEach(f => rows[f.i].classList.add('flagged'));
+  reviewCursor = flags.length ? (reviewCursor + 1) % flags.length : -1;
+  review.textContent = flags.length ? LABELS.review + ' ' + (reviewCursor+1) + '/' + flags.length : LABELS.clearReview;
+  reviewNote.textContent = '';
+  if (!flags.length) return;
+  const {i,reason,time} = flags[reviewCursor];
+  selectRow(i);
+  reviewNote.textContent = reason;
+  rows[i].scrollIntoView({block:'nearest'});
+  seek(time);
+});
+const reviewNote = document.createElement('small');
+reviewNote.setAttribute('role','status');
+toolbar.insertBefore(review, undo);
+toolbar.insertBefore(reviewNote,review);
+const retryLine = control('retryLine', LABELS.retryLine, () => {
+  player?.pause();
+  const action = {line:selected};
+  const sel = getSelection();
+  const tx = rows[selected]?.querySelector('.tx');
+  if (tx && sel?.rangeCount && !sel.isCollapsed) {
+    const range = sel.getRangeAt(0);
+    if (tx.contains(range.commonAncestorContainer)) {
+      const prefix = document.createRange();
+      prefix.selectNodeContents(tx);
+      prefix.setEnd(range.startContainer, range.startOffset);
+      // Count Unicode code points to match Python substring indexes.
+      const offset = Array.from(prefix.toString()).length;
+      const text = range.toString();
+      if (text.trim()) action.selection = [offset, offset + Array.from(text).length, text];
+    }
+  }
+  saveDraft(false, action);
+});
+// Do not collapse the transcript selection when pressing the button.
+retryLine.onmousedown = e => e.preventDefault();
+actions.insertBefore(retryLine,hint);

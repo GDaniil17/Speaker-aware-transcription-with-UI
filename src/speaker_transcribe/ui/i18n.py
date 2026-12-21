@@ -10,12 +10,180 @@ from __future__ import annotations
 import streamlit as st
 
 RU: dict[str, str] = {
+    "Disk": "На диске",
+    "Disk and RAM": "Диск и память",
+    "Peak RAM on M4 Pro": "Пик ОЗУ на M4 Pro",
+    (
+        "Approximate disk sizes vary by backend. RAM is the measured peak of one M4 "
+        "Pro worker on short clips or full meetings for diarization. A dash means "
+        "unmeasured."
+    ): (
+        "Размеры на диске примерные и зависят от движка. Пик памяти одного процесса "
+        "на M4 Pro измерен на коротких фрагментах речи, для диаризации — на полных "
+        "встречах. Прочерк означает, что замеров нет."
+    ),
+    ("MLX repository unavailable? Choose faster-whisper under Computing if installed."): (
+        "Репозиторий MLX недоступен? Если установлен faster-whisper, выберите его в "
+        "настройках вычислений."
+    ),
+    "Manage storage": "Управление хранилищем",
+    "Model cache": "Кэш моделей",
+    "Incomplete downloads": "Незавершённые загрузки",
+    "Preview cache": "Кэш предпросмотра",
+    "Audio and video previews": "Предпросмотр аудио и видео",
+    "No cached files found.": "Кэш пуст.",
+    (
+        "Sizes include shared files and all cached revisions. Other apps may use "
+        "them. Removing a repository removes all its cached variants. Previews "
+        "regenerate on demand. Recordings and transcripts stay intact."
+    ): (
+        "Размеры учитывают общие файлы и все версии. Удаление репозитория затронет "
+        "все его локальные варианты, в том числе используемые другими приложениями. "
+        "Предпросмотр создаётся заново по запросу. Записи и расшифровки сохранятся."
+    ),
+    "Wait for downloads and processing to finish.": "Дождитесь окончания загрузки и обработки.",
+    "I confirm permanent deletion of the selected files.": "Удалить файлы безвозвратно.",
+    "Delete selected": "Удалить выбранное",
+    "Cache changed. Reopen storage.": "Содержимое изменилось. Откройте хранилище заново.",
+    "Download in progress": "Идёт загрузка",
+    "Word timestamps (slower)": "Метки времени слов (медленнее)",
+    "Editor tools": "Инструменты редактора",
+    "Playback speed": "Скорость воспроизведения",
+    "Pause after each line": "Пауза после реплики",
+    "All speakers": "Все говорящие",
+    "Bookmarks only": "Только закладки",
+    "Bookmark": "Закладка",
+    "Comment": "Комментарий",
+    "Merge speakers": "Объединить говорящих",
+    "Keep speaker": "Оставить говорящего",
+    "Reassign all lines from": "Переназначить все реплики говорящего",
+    "Continuous text": "Сплошной текст",
+    "Full screen": "На весь экран",
+    "Exit full screen": "Выйти из полноэкранного режима",
+    "Keyboard shortcuts": "Горячие клавиши",
+    "Back / forward 5 s": "Назад / вперёд на 5 с",
+    "Play / pause": "Пуск / пауза",
+    "Edit timecodes": "Редактировать таймкоды",
+    "Adjust line on waveform": "Границы на волне",
+    "Approximate word timing": "Примерное время слов",
+    "Model word timing": "Время слов от модели",
+    "No matching lines": "Нет подходящих реплик",
+    "Previous / next line": "Предыдущая / следующая реплика",
+    "Click a word to seek": "Нажмите на слово для перемотки",
+    "Full screen unavailable.": "Полноэкранный режим недоступен в этом окне.",
     "Interface and export": "Интерфейс и экспорт",
     "Computing": "Вычисления",
     "Speaker count": "Число говорящих",
     "Custom": "Вручную",
     "Sets speakers and silence filtering for the next run.": (
         "Задаёт число говорящих и фильтр тишины для следующей обработки."
+    ),
+    "Reference transcript for WER": "Эталон для расчёта WER",
+    "Correct text for this selection": "Правильный текст выделенного фрагмента",
+    "Compare with": "Сравнить с",
+    "WER ignores case and punctuation. Use for languages with word spaces.": (
+        "WER не учитывает регистр и пунктуацию. Подходит для языков с пробелами между словами."
+    ),
+    "Time includes model loading. Repeating a run may be faster.": (
+        "Время включает загрузку модели. Повторный запуск может быть быстрее."
+    ),
+    "Peak RAM, Studio and workers": "Пик памяти Studio и рабочих процессов",
+    "Preview speaker changes": "Проверить распределение реплик",
+    "I checked the speaker assignments": "Я проверил распределение реплик",
+    "Dictionaries": "Словари",
+    "Active dictionary": "Активный словарь",
+    "Dictionary name": "Название словаря",
+    "Terms and rules": "Термины и замены",
+    "Save and activate": "Сохранить и включить",
+    "Export dictionary": "Скачать словарь",
+    "Remove this dictionary": "Удалить этот словарь",
+    "Invalid or duplicate rule": "Ошибка или повтор правила",
+    "Context prompt": "Контекст распознавания",
+    "Translate speech to": "Перевести речь на",
+    "Speaker identification model": "Модель определения говорящих",
+    "Audio and speakers": ("Аудио и говорящие"),
+    "Use pyannote to set a speaker range. Nemotron counts speakers automatically.": (
+        "В pyannote можно задать число говорящих. Nemotron определяет его автоматически."
+    ),
+    "Automatic speaker detection · Up to 8 speakers": ("Автоопределение · до 8 говорящих"),
+    "First download": ("Первая загрузка"),
+    "Know the exact count? Set both values to the same number.": (
+        "Если число говорящих известно, укажите его в обоих полях."
+    ),
+    "Minimum": ("Минимум"),
+    "Maximum": ("Максимум"),
+    "Minimum cannot exceed maximum.": ("Минимум не может быть больше максимума."),
+    "Token found in settings.": ("Токен найден в настройках."),
+    "Without a token, select Nemotron 3 or turn off speaker identification.": (
+        "Без токена выберите Nemotron 3 или отключите определение говорящих."
+    ),
+    "Install the selected engine in Settings.": ("Установите выбранный движок в настройках."),
+    "Set up Nemotron 3 in Settings → Identify speakers.": (
+        "Настройте Nemotron 3 в разделе «Настройки → Определять говорящих»."
+    ),
+    "In Settings, enter a Hugging Face token for pyannote or select Nemotron 3.": (
+        "В настройках введите токен Hugging Face для pyannote или выберите Nemotron 3."
+    ),
+    "Transcription only": ("Без разделения по голосам"),
+    "Realtime model in file mode. Timestamps follow audio windows.": (
+        "Режим обработки файлов. Время реплик соответствует границам фрагментов аудио."
+    ),
+    "Whisper and Qwen3-ASR use terms as context. All engines support replacements.": (
+        "Whisper (MLX и faster-whisper) и Qwen3-ASR используют термины как подсказки. "
+        "Замены работают на всех движках."
+    ),
+    "This engine only applies replacement rules after recognition.": (
+        "Для выбранной модели работают только замены после распознавания."
+    ),
+    "One name or term per line. Use old => new for literal replacements.": (
+        "Один термин или имя на строку. Формат замены «ошибка => правильный вариант»."
+    ),
+    "Plain text or comma-separated names, without instructions or JSON.": (
+        "Обычный текст или имена через запятую. Без инструкций и JSON."
+    ),
+    "Enter a unique name and at least one term.": (
+        "Укажите уникальное название и хотя бы один термин."
+    ),
+    "Selection changed. Select the text again.": "Текст изменился. Выделите его заново.",
+    "Estimated from the text. Listen and adjust the audio boundaries in seconds.": (
+        "Время оценено по тексту. Прослушайте отрывок и уточните границы в секундах."
+    ),
+    "Preview edited line": "Реплика после замены",
+    "Versions": "Версии",
+    "Review": "Проверить",
+    "Repeated text": "Повтор текста",
+    "Long pause": "Длинная пауза",
+    "Dense speech": "Много текста за короткое время",
+    "Overlapping lines": "Реплики пересекаются",
+    "Empty line": "Пустая реплика",
+    "No flags": "Замечаний нет",
+    "Save version": "Сохранить версию",
+    "Saved versions": "Сохранённые версии",
+    "No saved versions yet.": "Сохранённых версий пока нет.",
+    "Same text": "Текст совпадает",
+    "Restore version": "Восстановить версию",
+    "First differences from current text": "Первые отличия от текущего текста",
+    "Compare models": "Сравнить модели",
+    "Reprocess selection": "Распознать фрагмент",
+    "Choose lines up to 3 minutes. Models run one at a time without diarization.": (
+        "Выберите реплики длительностью до 3 минут. Модели запускаются по очереди без диаризации."
+    ),
+    "Choose a shorter range or split the line in the editor.": (
+        "Сократите диапазон или разделите реплику в редакторе."
+    ),
+    "First line": "Первая реплика",
+    "Last line": "Последняя реплика",
+    "Listen to selection": "Прослушать фрагмент",
+    "Download a compatible model in Settings.": "Скачайте подходящую модель в настройках.",
+    "Downloaded models": "Загруженные модели",
+    "Run selection": "Распознать фрагмент",
+    "Replace selection": "Заменить фрагмент",
+    "Run on whole recording": "Распознать всю запись",
+    "Speakers will be assigned by time overlap. Check the result.": (
+        "Говорящие назначаются по пересечению во времени. Проверьте результат."
+    ),
+    "The current transcript is saved as a version before replacement.": (
+        "Перед заменой текущая расшифровка сохранится как отдельная версия."
     ),
     "History": "История",
     "Pin history": "Закрепить историю",
@@ -277,8 +445,8 @@ RU: dict[str, str] = {
     "MLX uses the Apple Silicon GPU. faster-whisper uses CUDA or CPU.": (
         "MLX использует графику Apple Silicon; faster-whisper — CUDA или процессор."
     ),
-    "Automatically assign transcript lines to speakers using pyannote.": (
-        "Автоматически назначать говорящих репликам с помощью pyannote."
+    "Automatically assign transcript lines to speakers.": (
+        "Автоматически назначать говорящих репликам."
     ),
     "Speaker identification needs the full setup (start with --full).": (
         "Для определения говорящих нужна полная установка (запуск с --full)."

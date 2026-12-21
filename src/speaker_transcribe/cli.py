@@ -13,8 +13,10 @@ from pathlib import Path
 from speaker_transcribe import gigaam_v4
 from speaker_transcribe.catalog import (
     DEFAULT_WHISPER_MODEL,
+    DIARIZATION_MODEL,
     ENGINES,
     GIGAAM_VERSIONS,
+    SPEECH_REPOS,
     gigaam_languages,
     gigaam_version,
 )
@@ -51,6 +53,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="ASR engine. whisper (default), parakeet (NVIDIA, 25 EU langs), "
         "qwen3-asr (Qwen3-ASR-1.7B, 30 langs), cohere (Transcribe 2 and Nano), sensevoice, "
         "gigaam (v4: ru/en, Multilingual-v2: 21 langs, v3/v2: ru). "
+        "canary (explicit language), voxtral (automatic). "
         "Some engines need an extra install — see --list-models.",
     )
     p.add_argument(
@@ -70,6 +73,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--language",
         default="auto",
         help="Language code (e.g. en, ru), or 'auto' to detect it (default).",
+    )
+    p.add_argument("--diarizer", choices=["pyannote", "nemotron"], default="pyannote")
+    p.add_argument("--translate-to", help="Canary only: target language code, to or from English.")
+    p.add_argument(
+        "--dictionary", type=Path, help="UTF-8, one term or literal old => new per line."
+    )
+    p.add_argument(
+        "--prompt", help="Whisper and Qwen3-ASR: plain context text or comma-separated names."
     )
     p.add_argument(
         "--no-diarize",
@@ -218,7 +229,7 @@ def main(argv: list[str] | None = None) -> int:
     model = args.model or (
         DEFAULT_WHISPER_MODEL if args.engine == "whisper" else next(iter(engine.models))
     )
-    if args.engine in {"gigaam", "cohere"} and model not in engine.models:
+    if args.engine in {"gigaam", "cohere", "canary", "voxtral"} and model not in engine.models:
         print(f"Error: unknown {engine.label} model '{model}'. See --list-models.", file=sys.stderr)
         return 2
 
@@ -234,6 +245,27 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
 
+    from speaker_transcribe.vocabulary import PROMPT_ENGINES, parse
+
+    if args.engine == "canary" and not language:
+        print("Canary requires --language, e.g. --language en", file=sys.stderr)
+        return 2
+    if args.translate_to and (
+        args.engine != "canary"
+        or args.translate_to not in languages
+        or "en" not in (language, args.translate_to)
+    ):
+        print("Canary translation requires English as source or target.", file=sys.stderr)
+        return 2
+    if args.prompt and args.engine not in PROMPT_ENGINES:
+        print("--prompt is supported by Whisper and Qwen3-ASR only.", file=sys.stderr)
+        return 2
+    try:
+        dictionary = args.dictionary.read_text(encoding="utf-8-sig") if args.dictionary else ""
+        parse(dictionary)
+    except (ValueError, OSError) as exc:
+        print(f"Invalid dictionary: {exc}", file=sys.stderr)
+        return 2
     try:
         ladder = parse_ladder(args.chunk_ladder)
     except ValueError as exc:
@@ -248,6 +280,12 @@ def main(argv: list[str] | None = None) -> int:
         whisper_model=model,
         language=language,
         diarize=not args.no_diarize,
+        diarization_model=SPEECH_REPOS["nemotron"]
+        if args.diarizer == "nemotron"
+        else DIARIZATION_MODEL,
+        dictionary=dictionary,
+        initial_prompt=args.prompt,
+        translation_target=args.translate_to,
         channels=args.channels,
         silence_filter=args.silence_filter,
         min_speakers=args.min_speakers,
@@ -272,13 +310,17 @@ def main(argv: list[str] | None = None) -> int:
             if model in gigaam_v4.MODEL_FILES
             else "GigaAM · ONNX (CPU)"
         )
-    elif args.engine == "cohere":
+    elif args.engine in ("cohere", "canary", "voxtral"):
         runtime = f"{engine.label} · PyTorch ({settings.device})"
-    beam = "" if args.engine == "cohere" else f", beam size {settings.beam_size}"
+    beam = (
+        ""
+        if args.engine in ("cohere", "canary", "voxtral")
+        else f", beam size {settings.beam_size}"
+    )
     print(
         f"Backend: {runtime}{beam}"
         + (
-            f" | Diarization: pyannote · {settings.diarization_device}"
+            f" | Diarization: {args.diarizer} · {settings.diarization_device}"
             if settings.diarize
             else " | Diarization: off"
         ),

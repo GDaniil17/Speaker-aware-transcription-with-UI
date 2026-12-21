@@ -180,8 +180,10 @@ def _execute(pool: WorkerPool, item: Recording, settings: Settings, live: _LiveS
             )
         candidate.timeline = live.timeline()
         candidate.timeline["completed_at"] = time.time()
-        candidate.save()
-        candidate.edit({})
+        candidate.settings = {
+            k: v for k, v in vars(settings).items() if k not in {"input_path", "hf_token"}
+        }
+        item.publish(candidate)
     except Exception as exc:
         # Keep the last successful transcript and edits after a failed rerun.
         item.error = str(exc) or type(exc).__name__
@@ -191,13 +193,6 @@ def _execute(pool: WorkerPool, item: Recording, settings: Settings, live: _LiveS
         except OSError:
             pass
         return
-    item.segments = candidate.segments
-    item.model = candidate.model
-    item.detector = candidate.detector
-    item.timeline = candidate.timeline
-    item.error = ""
-    item.draft = {}
-    item.__dict__.pop("_summary", None)
 
 
 def is_processing(uid):
