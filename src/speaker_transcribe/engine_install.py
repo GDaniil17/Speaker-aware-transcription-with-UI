@@ -11,6 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from speaker_transcribe.catalog import ENGINES
+from speaker_transcribe.runtime import engine_available
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _INSTALL_LOCK = threading.Lock()
@@ -21,12 +22,41 @@ def engine_install_extra(engine: str) -> str:
     return ENGINES[engine].install_extra
 
 
+# Qwen3-ASR needs Transformers 4.x and Cohere 5.x, so only one of them can be
+# installed at a time. A sync that names neither resolves to Cohere's side and
+# would break an installed Qwen3-ASR, so every other install keeps the current one.
+EXCLUSIVE_ENGINES = ("qwen3-asr", "cohere")
+
+
+def installed_exclusive_engine() -> str | None:
+    """Which of Qwen3-ASR and Cohere is installed now, if any."""
+    return next((engine for engine in EXCLUSIVE_ENGINES if engine_available(engine)), None)
+
+
+def replaced_engine(engine: str) -> str | None:
+    """The installed engine that installing `engine` would remove."""
+    if engine not in EXCLUSIVE_ENGINES:
+        return None
+    installed = installed_exclusive_engine()
+    return installed if installed not in (None, engine) else None
+
+
+def _sync_args(engine: str) -> list[str]:
+    extras = [engine_install_extra(engine)]
+    if engine not in EXCLUSIVE_ENGINES:
+        kept = installed_exclusive_engine()
+        extras.append(engine_install_extra(kept) if kept else "")
+    args = ["sync", "--inexact"]
+    for extra in dict.fromkeys(e for e in extras if e):
+        args += ["--extra", extra]
+    return args
+
+
 def engine_install_hint(engine: str) -> str:
     """The terminal command that installs `engine`'s optional dependencies."""
-    extra = engine_install_extra(engine)
-    if extra:
-        return f"uv sync --inexact --extra {extra}"
-    return "uv sync" if engine in ("gigaam", "parakeet") else ""  # onnx-asr is core
+    if engine not in ENGINES or engine == "whisper":
+        return ""
+    return " ".join(["uv", *_sync_args(engine)])
 
 
 def install_command(engine: str, project_root: Path = PROJECT_ROOT) -> list[str] | None:
@@ -38,11 +68,7 @@ def install_command(engine: str, project_root: Path = PROJECT_ROOT) -> list[str]
     uv = shutil.which("uv")
     if not uv:
         return None
-    command = [uv, "sync", "--inexact"]
-    extra = engine_install_extra(engine)
-    if extra:
-        command += ["--extra", extra]
-    return command
+    return [uv, *_sync_args(engine)]
 
 
 def install_engine(engine: str, on_line: Callable[[str], None]) -> None:

@@ -13,8 +13,9 @@ Install what the app needs into this folder and open it in the browser.
   (no option)  Quick start: Whisper transcription, no account or token needed.
                Apple Silicon Macs (macOS 14+) use the GPU via MLX, other
                machines the CPU via faster-whisper.
-  --full       Everything: speaker identification (pyannote), all ASR engines
-               and the `transcribe` CLI. Downloads PyTorch (a few GB).
+  --full       Speaker identification (pyannote), the packages for the other
+               ASR engines and the `transcribe` CLI, in .venv (about 2 GB on a
+               Mac, more with CUDA). Models download on first use.
   --cpu        Quick start on the CPU even on Apple Silicon.
   -h, --help   Show this help.
 EOF
@@ -107,10 +108,16 @@ streamlit_args() {
 
 # --- full setup: the locked project environment in .venv -----------------------
 if [ "$full" -eq 1 ]; then
-    echo "Preparing the full environment (.venv): Whisper, speaker identification, all engines…"
-    # Every engine: Parakeet and GigaAM are core, Qwen3-ASR and SenseVoice are
-    # extras. --inexact keeps anything else installed earlier (e.g. parakeet-mlx).
-    "$uv_bin" sync --inexact --extra qwen3-asr --extra sensevoice
+    echo "Preparing the full environment (.venv): speaker identification and the engine packages. Models download when you first use them…"
+    # Parakeet and GigaAM are core, SenseVoice is an extra. Qwen3-ASR needs
+    # Transformers 4.x and Cohere 5.x, so only one of them fits: keep Cohere once
+    # it was installed from the app, else install Qwen3-ASR. --inexact keeps
+    # anything else installed earlier (e.g. parakeet-mlx).
+    side=qwen3-asr
+    if compgen -G ".venv/lib/python*/site-packages/transformers-5.*.dist-info" >/dev/null; then
+        side=cohere
+    fi
+    "$uv_bin" sync --inexact --extra "$side" --extra sensevoice
     if [ ! -f .env ]; then
         cp .env.example .env
         echo "Created .env. Speaker identification needs a Hugging Face token once: see README.md."

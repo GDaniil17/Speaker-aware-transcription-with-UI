@@ -21,7 +21,8 @@ SYNC_EXTRAS = $(foreach e,$(sort $(EXTRAS) $(KEEP_EXTRAS)),--extra $(e))
 # it in every sync, or `make run` or `make test` would break it.
 SITE_PACKAGES := $(wildcard .venv/lib/python*/site-packages)
 KEEP_EXTRAS := $(if $(and $(wildcard $(SITE_PACKAGES)/qwen_asr),$(wildcard $(SITE_PACKAGES)/transformers-4.*.dist-info)),qwen3-asr)
-UV_RUN = uv run $(foreach e,$(KEEP_EXTRAS),--extra $(e))
+KEEP_FLAGS = $(foreach e,$(KEEP_EXTRAS),--extra $(e))
+UV_RUN = uv run $(KEEP_FLAGS)
 
 # Every optional engine. Parakeet runs on ONNX without an extra; on Apple Silicon
 # its MLX backend is added because it is light and uses the GPU. NeMo (the CUDA
@@ -47,10 +48,10 @@ run: setup ## Full UI with speaker identification at http://localhost:8501
 	uv run --no-sync streamlit run app.py
 
 install-parakeet: ## Optional Parakeet backend: NVIDIA NeMo, for CUDA GPUs (several GB)
-	uv sync --inexact --extra parakeet
+	uv sync --inexact --extra parakeet $(KEEP_FLAGS)
 
 install-parakeet-mlx: ## Optional Parakeet backend: MLX, for the Apple Silicon GPU
-	uv sync --inexact --extra parakeet-mlx
+	uv sync --inexact --extra parakeet-mlx $(KEEP_FLAGS)
 
 install-qwen3-asr: ## Install the Qwen3-ASR engine
 	uv sync --inexact --extra qwen3-asr
@@ -59,7 +60,7 @@ install-cohere: ## Install Cohere Transcribe 2 (both models)
 	uv sync --inexact --extra cohere
 
 install-sensevoice: ## Install the SenseVoice engine
-	uv sync --inexact --extra sensevoice
+	uv sync --inexact --extra sensevoice $(KEEP_FLAGS)
 
 install-all: ## Install all ASR engines at once (heavy; deps may conflict — see pyproject.toml)
 	uv sync --inexact $(foreach e,$(ALL_EXTRAS),--extra $(e))

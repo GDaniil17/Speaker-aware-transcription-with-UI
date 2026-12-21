@@ -23,9 +23,9 @@ JSON.
   captions; edit any line in place.
 - **Subtitles and data.** Export `.txt`, `.srt`, `.vtt` or `.json`, with or without
   speaker names.
-- **Five engines.** Whisper (99 languages), NVIDIA Parakeet, Qwen3-ASR, SenseVoice and
-  GigaAM v4 for Russian and English, Multilingual-v2 for 21 languages, plus v3 / v2 for
-  Russian.
+- **Six engines.** Whisper (99 languages), NVIDIA Parakeet, Qwen3-ASR, Cohere
+  Transcribe 2, SenseVoice and GigaAM (v4 for Russian and English, Multilingual-v2 for
+  21 languages, v3 / v2 for Russian).
 - **Uses your hardware.** Apple Silicon GPU via MLX, NVIDIA GPUs via CUDA, or the CPU.
 - **Long recordings.** Process a whole file, the first N seconds or a time range; a
   run that gets stuck is retried in smaller chunks automatically.
@@ -33,11 +33,13 @@ JSON.
 
 ## Quick start: one command
 
-One command downloads the project, installs everything it needs and opens the app in
+One command downloads the project, sets up its Python environment and opens the app in
 your browser at <http://127.0.0.1:8501>. Nothing has to be installed beforehand, not
 even git or Python: the launcher fetches [uv](https://docs.astral.sh/uv/) and
 Python 3.12 into the project folder. It needs no administrator rights and doesn't
-touch the rest of your system. The first start takes a few minutes.
+touch the rest of your system. The first start takes a few minutes. Models are not part
+of the setup: you download the one you pick from the app (see
+[Two ways to run](#two-ways-to-run)).
 
 Pick your system:
 
@@ -51,8 +53,8 @@ curl -fsSL https://github.com/GDaniil17/Speaker-aware-transcription-with-UI/arch
 ```
 
 That's the quick start: Whisper only, no account needed. M-series Macs on macOS 14+
-use the GPU; Intel Macs use the CPU. For **speaker identification and every engine**,
-end the command with `./run.sh --full` instead (see [below](#turning-on-speaker-identification)).
+use the GPU; Intel Macs use the CPU. For **speaker identification and the other
+engines**, end the command with `./run.sh --full` instead (see [below](#two-ways-to-run)).
 
 **Next time**, open Terminal in the same place and run:
 
@@ -72,8 +74,8 @@ curl -fsSL https://github.com/GDaniil17/Speaker-aware-transcription-with-UI/arch
 ```
 
 That's the quick start: Whisper on the CPU, no account needed. For **speaker
-identification, every engine and NVIDIA GPU support**, end the command with
-`./run.sh --full` instead (see [below](#turning-on-speaker-identification)).
+identification, the other engines and NVIDIA GPU support**, end the command with
+`./run.sh --full` instead (see [below](#two-ways-to-run)).
 
 If `curl` is missing, install it first, e.g. `sudo apt install curl` on Debian/Ubuntu
 or `sudo dnf install curl` on Fedora. On a server without a desktop, open the printed
@@ -98,8 +100,8 @@ iwr https://github.com/GDaniil17/Speaker-aware-transcription-with-UI/archive/ref
 ```
 
 That's the quick start: Whisper on the CPU, no account needed. For **speaker
-identification and every engine**, end the command with `.\run.bat --full` instead (see
-[below](#turning-on-speaker-identification)).
+identification and the other engines**, end the command with `.\run.bat --full` instead
+(see [below](#two-ways-to-run)).
 
 **Next time**, open the `Speaker-aware-transcription-with-UI-main` folder and
 double-click **`run.bat`**, or run `.\run.bat` from PowerShell in that folder. If
@@ -133,17 +135,28 @@ The model downloads on your first transcription; keep this terminal open.
 
 ### Two ways to run
 
+The two modes differ in which engines the app can run. Neither downloads a model in
+advance: you pick an engine and a model in the sidebar and press **Download model**,
+which shows the size first.
+
 | | `./run.sh` / `run.bat` (quick start) | `./run.sh --full` / `run.bat --full` |
 | --- | --- | --- |
-| Transcription | Whisper | Whisper, Parakeet, Qwen3-ASR, SenseVoice, GigaAM |
+| Engines in the app | Whisper | Whisper, Parakeet, GigaAM, SenseVoice, and Qwen3-ASR or Cohere Transcribe 2 ([one at a time](#engines-and-models)) |
 | Speaker identification | — (you can still assign speakers by hand) | ✓ pyannote |
-| Hugging Face account | not needed | free token, needed once |
-| Disk space | under 1 GB + the model (~1.6 GB for `large-v3-turbo`) | a few GB (PyTorch) + models |
-| Environment | `.venv-whisper/` | `.venv/` (also gives you the `transcribe` CLI) |
+| Hugging Face account | not needed | free token, needed once for speaker identification |
+| Environment on disk | `.venv-whisper/`, about 0.8 GB | `.venv/`, about 1.9 GB on a Mac; on Linux with an NVIDIA GPU, PyTorch with CUDA alone is a 2.7 GB download |
+| Models | downloaded from the app when you first use one | the same |
+| `transcribe` CLI | — | ✓ |
+
+Model downloads measured on disk: Whisper `large-v3-turbo` 1.6 GB, Cohere Transcribe
+2.0 4.0 GB, its Nano 0.9 GB, Qwen3-ASR 1.7B with its aligner 6.1 GB, Parakeet ~670 MB.
+They are cached in `~/.cache/huggingface` and shared between both modes.
 
 The quick start picks the fastest backend it can: the **Apple Silicon GPU (MLX)** on
 M-series Macs with macOS 14+, otherwise the CPU via faster-whisper. Add `--cpu` to
-force the CPU on a Mac. The full mode uses an NVIDIA GPU when PyTorch sees one.
+force the CPU on a Mac. In full mode, engines use an NVIDIA GPU when PyTorch sees one;
+on Apple Silicon, Whisper (MLX), Cohere and Qwen3-ASR use the Apple GPU, and GigaAM v4
+does too unless speaker identification is using it.
 
 ### Turning on speaker identification
 
@@ -213,8 +226,9 @@ Quiet speech may be missed. Off keeps the engine's usual internal segmentation.
 Quick start shows only installed detectors. CLI: `--silence-filter gigaam`,
 `--silence-filter silero` or `--silence-filter off` (default).
 
-**Which model should I choose?** in the sidebar recommends engines for the hardware
-it detects, and lists every language each engine supports. The **EN/RU** switch next
+**Model guide** at the top of the app (also **Which model should I choose?** in the
+sidebar) recommends an engine for the recording language and your computer, and lists
+every language each engine supports. The **EN/RU** switch next
 to *Settings* changes the interface language only, not the recording language.
 
 <br clear="right">
@@ -249,26 +263,40 @@ Keep static serving enabled for audio previews.
 | --- | --- | --- | --- |
 | **Whisper** | `tiny` … `large-v3`, `large-v3-turbo`, `distil-*` | 99, multilingual | included |
 | **Parakeet** (NVIDIA) | `parakeet-tdt-0.6b-v3` | 25 European, auto-detected | included |
-| **Qwen3-ASR** | `Qwen3-ASR-1.7B` + forced aligner | 30 | included |
-| **Cohere Transcribe 2** | `cohere-transcribe-2.0`, `cohere-transcribe-2.0-nano` | 14 including Japanese, auto-detection available | optional (`make install-cohere`) |
+| **Qwen3-ASR** | `Qwen3-ASR-1.7B` + forced aligner | 30 | installed by default; replaced by Cohere if you install it |
+| **Cohere Transcribe 2** | `cohere-transcribe-2.0`, `cohere-transcribe-2.0-nano` | 14 including Japanese, auto-detection available | **Install engine** in the app; replaces Qwen3-ASR |
 | **SenseVoice** | `SenseVoiceSmall` | Chinese, Cantonese, English, Japanese, Korean | included |
 | **GigaAM v4** (Sber) | `gigaam-v4-rnnt` (default), `gigaam-v4-ctc` | Russian, English | included (PyTorch) |
 | **GigaAM Multilingual-v2** (Sber) | `gigaam-multilingual-v2-rnnt` | 21 languages (CIS and European), auto-detected | included (PyTorch) |
 | **GigaAM v3** (Sber) | `gigaam-v3-e2e-rnnt`, `gigaam-v3-e2e-ctc`, `gigaam-v3-rnnt`, `gigaam-v3-ctc` | Russian | included |
 | **GigaAM v2** (Sber) | `gigaam-v2-rnnt`, `gigaam-v2-ctc` | Russian | included |
 
-`./run.sh --full` / `run.bat --full` installs the default full engine set. If you set the project
-up with a plain `uv sync` instead, Qwen3-ASR and SenseVoice are extras: add them with
-`uv sync --inexact --extra qwen3-asr --extra sensevoice`, or with the **Install
-engine** button the sidebar shows for a missing engine.
+Qwen3-ASR needs Transformers 4.x and Cohere Transcribe 2 needs 5.x, so only one of
+them can be installed at a time. `./run.sh --full` / `run.bat --full` installs Qwen3-ASR
+on the first start. To use Cohere, pick it in the sidebar and press **Install engine**:
+the app warns that this removes Qwen3-ASR, and later `--full` starts keep Cohere.
+Switching back works the same way. Installing any other engine keeps whichever of the two
+you have. From a terminal: `make install-cohere` or `make install-qwen3-asr`.
 
-Cohere Transcribe 2 uses Transformers 5.27+, while Qwen3-ASR pins Transformers 4.57.6. Use `make install-cohere` to select Cohere or `make install-qwen3-asr` to switch back. In the UI choose **Cohere Transcribe 2** and one of its two models. The CLI accepts `--engine cohere --model cohere-transcribe-2.0-nano --language ja`.
+If you set the project up with a plain `uv sync` instead of `--full`, SenseVoice,
+Qwen3-ASR and Cohere are missing; the **Install engine** button adds them.
 
-| Your hardware | Good picks |
-| --- | --- |
-| **Apple Silicon** | Whisper `large-v3-turbo` (MLX GPU), Parakeet (MLX), SenseVoice, GigaAM v4 for Russian / English |
-| **NVIDIA GPU** | Whisper `large-v3` / `large-v3-turbo`, Parakeet, Qwen3-ASR |
-| **CPU only** | Whisper `small` / `medium`, `distil-*` for English, SenseVoice, GigaAM v4 for Russian / English |
+The CLI takes `--engine cohere --model cohere-transcribe-2.0-nano --language ja`.
+
+| Language | CPU only | Mac with Apple chip | NVIDIA GPU |
+| --- | --- | --- | --- |
+| Russian | GigaAM `gigaam-v4-rnnt` · 130× | GigaAM `gigaam-v4-rnnt` · 182× | GigaAM `gigaam-v4-rnnt` |
+| English | Parakeet `parakeet-tdt-0.6b-v3` · 30× | Cohere `cohere-transcribe-2.0` · 23× | Cohere `cohere-transcribe-2.0` |
+| Japanese | Cohere `cohere-transcribe-2.0` · 7× | Cohere `cohere-transcribe-2.0` · 23× | Cohere `cohere-transcribe-2.0` |
+| Chinese and Cantonese | SenseVoice `SenseVoiceSmall` | Qwen3-ASR `Qwen3-ASR-1.7B` · 8.6× | Qwen3-ASR `Qwen3-ASR-1.7B` |
+| Korean | SenseVoice `SenseVoiceSmall` | Cohere `cohere-transcribe-2.0` · 23× | Cohere `cohere-transcribe-2.0` |
+| German, French, Spanish, Italian, Dutch, Polish, Portuguese, Greek | Parakeet `parakeet-tdt-0.6b-v3` · 30× | Cohere `cohere-transcribe-2.0` · 23× | Cohere `cohere-transcribe-2.0` |
+| Arabic and Vietnamese | Cohere `cohere-transcribe-2.0` · 7× | Cohere `cohere-transcribe-2.0` · 23× | Cohere `cohere-transcribe-2.0` |
+| Ukrainian, Czech, Swedish and other EU languages | Parakeet `parakeet-tdt-0.6b-v3` · 30× | Parakeet `parakeet-tdt-0.6b-v3` · 30× | Parakeet `parakeet-tdt-0.6b-v3` |
+| Kazakh, Uzbek, Georgian, Armenian and other CIS languages | GigaAM `gigaam-multilingual-v2-rnnt` · 59× | GigaAM `gigaam-multilingual-v2-rnnt` · 100× | GigaAM `gigaam-multilingual-v2-rnnt` |
+| Other languages, or not sure | Whisper `small` | Whisper `large-v3-turbo` · 9× | Whisper `large-v3-turbo` |
+
+The number after a model is its speed: × real time, measured on an Apple M4 Pro (its CPU for *CPU only*; for *Mac*, whatever the engine runs on there by default); a four-core laptop can be several times slower, and NVIDIA GPUs were not measured. **Model guide** at the top of the app shows the same picks with an alternative, the reason and the download size, and applies a pick in one click. When the recording language has a better engine than the selected one, the sidebar offers to switch under the language selector.
 
 Notes:
 
@@ -277,6 +305,11 @@ Notes:
   CPU Whisper now uses up to eight performance/physical cores; override with
   `--cpu-threads N` (`0` = auto). Batched Whisper chunks are limited to 30 seconds
   so longer configured chunks cannot silently discard audio.
+- **Cohere Transcribe 2 and Qwen3-ASR** decode 20–28-second windows that end at the
+  quietest moment, so a cut rarely splits a word, and Cohere trims decoder loops. On a
+  24-minute Japanese anime episode with background music, measured on an M-series Mac,
+  Cohere 2.0 made 33.8 % character errors in 62 s and Qwen3-ASR 39.6 % in 168 s.
+  Qwen3-ASR runs in bfloat16 on the Apple GPU and used 10–18 GB of memory.
 - **Parakeet** detects the language itself, so the language selector is disabled. It
   runs on the CPU through ONNX out of the box (~670 MB, about 2 s for a minute of
   audio on an M-series Mac). Optional faster backends: `uv sync --inexact --extra

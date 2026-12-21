@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TypeVar
 
 T = TypeVar("T")
@@ -244,3 +245,66 @@ def run_with_fallback(
         raise StalledError(message)
     say(f"⚠️ Skipped {describe_regions(pending)} — stalled at every chunk size.")
     return done
+
+
+# Short decode windows for LLM-style engines (Cohere, Qwen3-ASR). On a Japanese
+# anime episode with music under the dialogue, 28 s windows cut Cohere's CER
+# from 44 % to 34 % against 120 s ones: long requests let the decoder lock into
+# a repeated syllable, and Qwen3-ASR's 240 s windows took 21 GB on the Apple
+# GPU. Each window ends at the quietest moment between the shortest and the
+# longest length, so a cut rarely lands inside a word.
+WINDOW_SECONDS = 28.0
+SHORTEST_WINDOW = 20.0
+# Energy is measured in frames of this many seconds and averaged over
+# QUIET_SPAN, so a pause wins over the gap between two syllables.
+FRAME_SECONDS = 0.02
+QUIET_SPAN = 0.3
+# A window never leaves less than this much audio after it.
+MIN_TAIL = 2.0
+
+
+def frame_energy(wav_path: Path, frame: float = FRAME_SECONDS):
+    """Mean square of each `frame`-second block of a 16 kHz mono s16 WAV."""
+    import wave
+
+    import numpy as np
+
+    with wave.open(str(wav_path), "rb") as wf:
+        size = round(frame * wf.getframerate())
+        energy = []
+        while block := wf.readframes(size * 4096):
+            samples = np.frombuffer(block, dtype=np.int16).astype(np.float32) / 32768.0
+            usable = len(samples) // size * size
+            energy.append((samples[:usable].reshape(-1, size) ** 2).mean(axis=1))
+    return np.concatenate(energy) if energy else np.zeros(0, dtype=np.float32)
+
+
+def quiet_spans(
+    energy,
+    duration: float,
+    frame: float = FRAME_SECONDS,
+    shortest: float = SHORTEST_WINDOW,
+    longest: float = WINDOW_SECONDS,
+) -> list[tuple[float, float]]:
+    """Cover `[0, duration)` with windows that end at the quietest moment.
+
+    Each window is between `shortest` and `longest` seconds long and ends at
+    the minimum of the energy averaged over QUIET_SPAN; the last one takes
+    whatever is left once that fits in `longest`.
+    """
+    import numpy as np
+
+    width = max(round(QUIET_SPAN / frame), 1)
+    smooth = np.convolve(energy, np.ones(width) / width, mode="same") if len(energy) else energy
+    spans = []
+    start = 0.0
+    while duration - start > longest:
+        low = round((start + shortest) / frame)
+        high = round(min(start + longest, duration - MIN_TAIL) / frame)
+        window = smooth[low : min(high, len(smooth)) + 1]
+        cut = (low + int(np.argmin(window))) * frame if len(window) else start + longest
+        spans.append((start, cut))
+        start = cut
+    if duration > start:
+        spans.append((start, duration))
+    return spans

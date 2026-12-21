@@ -2,40 +2,44 @@
 
 from __future__ import annotations
 
-import re
-import tempfile
-import unicodedata
 from collections.abc import Iterator
 from pathlib import Path
 
-from speaker_transcribe.audio import read_wav_samples, slice_wav, wav_duration
+from speaker_transcribe.audio import read_wav_samples
+from speaker_transcribe.chunking import frame_energy, quiet_spans
 from speaker_transcribe.config import Settings
-from speaker_transcribe.engines.common import ProgressBarFn, ProgressFn, cached_model, log
+from speaker_transcribe.engines.common import (
+    MAX_REPEATS,
+    ProgressBarFn,
+    ProgressFn,
+    cached_model,
+    collapse_text,
+    log,
+    repeat_key,
+)
 from speaker_transcribe.hub import ensure_repo_downloaded, local_repo_snapshot
 from speaker_transcribe.model_downloads import model_repos
 from speaker_transcribe.runtime import engine_available
 from speaker_transcribe.transcript import TranscriptSegment, emit_segment, group_words
 
-# Seconds of audio per decode request. On a Japanese anime episode with music
-# under the dialogue, 28 s windows cut CER from 44 % to 34 % against 120 s
-# windows: long requests let the decoder lock into a repeated syllable for the
-# rest of the window. Each window ends at the quietest moment between the
-# shortest and the longest length, so a cut rarely lands inside a word.
-WINDOW_SECONDS = 28.0
-SHORTEST_WINDOW = 20.0
-# Energy is measured in frames of this many seconds and averaged over
-# QUIET_SPAN, so a pause wins over the gap between two syllables.
-FRAME_SECONDS = 0.02
-QUIET_SPAN = 0.3
-# A window never leaves less than this much audio after it.
-MIN_TAIL = 2.0
-
-# A run of the same fragment sequence longer than this is a decoder loop.
-MAX_REPEATS = 3
 # Longest repeated unit, in timed fragments, that the loop guard looks for.
 MAX_UNIT_FRAGMENTS = 12
+SAMPLE_RATE = 16000
+# Windows decoded in one generate call on Apple GPU. Measured on M4 Pro: x1.30
+# for 2.0 and x1.74 for Nano over one window at a time, with the same text in
+# fp32. On CPU a batch is no faster, so other devices keep one window per call.
+MPS_WINDOW_BATCH = 8
 
-_IGNORED = re.compile(r"[\W_]+")
+
+def window_batch(device: str) -> int:
+    return MPS_WINDOW_BATCH if device.startswith("mps") else 1
+
+
+def window_samples(samples, start: float, end: float):
+    """The `[start, end)` cut of a window, on the same sample bounds as `slice_wav`."""
+    first = min(max(int(start * SAMPLE_RATE), 0), len(samples))
+    last = min(max(int(end * SAMPLE_RATE), first), len(samples))
+    return samples[first:last]
 
 
 def transcribe(
@@ -69,45 +73,49 @@ def transcribe(
         return processor, model.eval()
 
     processor, model = cached_model(("cohere", repo, device), load)
-    duration = wav_duration(wav_path)
-    spans = quiet_spans(frame_energy(wav_path), duration)
-    with tempfile.TemporaryDirectory(prefix="cohere_") as tmp:
-        for index, (start, end) in enumerate(spans):
-            if on_progress:
-                on_progress("Transcribing", index / len(spans), None)
-            path = (
-                wav_path
-                if (start, end) == (0.0, duration)
-                else slice_wav(wav_path, Path(tmp) / "window.wav", start, end)
-            )
-            inputs = processor.apply_transcription_request(
-                read_wav_samples(path), language=settings.language, transcript_mode="verbatim"
-            ).to(model.device, dtype=model.dtype)
-            with torch.inference_mode():
-                outputs = model.generate(**inputs, return_alignment_logits=True)
-            texts = processor.decode(outputs.sequences, skip_special_tokens=True)
-            [alignment] = processor.align_word_timestamps(
-                texts,
-                outputs.alignment_logits,
-                inputs["attention_mask"],
-                language=settings.language,
-                audio_chunk_index=inputs["audio_chunk_index"],
-            )
-            words = collapse_repeats(
-                _timed_fragments(alignment["text"], alignment["chunks"], start, end)
-            )
-            if not words:
-                seg = emit_segment(start, end, collapse_text(alignment["text"]), diar, sp_map)
-                if seg:
-                    yield seg
-                continue
-            for left, right, text in group_words(words, join="".join):
-                seg = emit_segment(left, right, text, diar, sp_map)
-                if seg:
-                    yield seg
+    samples = read_wav_samples(wav_path)
+    spans = quiet_spans(frame_energy(wav_path), len(samples) / SAMPLE_RATE)
+    batch = window_batch(device)
+    for first in range(0, len(spans), batch):
+        if on_progress:
+            on_progress("Transcribing", first / len(spans), None)
+        group = spans[first : first + batch]
+        clips = [window_samples(samples, start, end) for start, end in group]
+        inputs = processor.apply_transcription_request(
+            clips if len(clips) > 1 else clips[0],
+            language=settings.language,
+            transcript_mode="verbatim",
+        ).to(model.device, dtype=model.dtype)
+        with torch.inference_mode():
+            outputs = model.generate(**inputs, return_alignment_logits=True)
+        texts = processor.decode(outputs.sequences, skip_special_tokens=True)
+        alignments = processor.align_word_timestamps(
+            texts,
+            outputs.alignment_logits,
+            inputs["attention_mask"],
+            language=settings.language,
+            audio_chunk_index=inputs["audio_chunk_index"],
+        )
+        for (start, end), alignment in zip(group, alignments, strict=True):
+            yield from _window_segments(alignment, start, end, diar, sp_map)
 
     if on_progress:
         on_progress("Transcribing", 1.0, 0.0)
+
+
+def _window_segments(
+    alignment: dict, start: float, end: float, diar: list[dict], sp_map: dict
+) -> Iterator[TranscriptSegment]:
+    words = collapse_repeats(_timed_fragments(alignment["text"], alignment["chunks"], start, end))
+    if not words:
+        seg = emit_segment(start, end, collapse_text(alignment["text"]), diar, sp_map)
+        if seg:
+            yield seg
+        return
+    for left, right, text in group_words(words, join="".join):
+        seg = emit_segment(left, right, text, diar, sp_map)
+        if seg:
+            yield seg
 
 
 def _timed_fragments(
@@ -133,57 +141,6 @@ def _timed_fragments(
     return words
 
 
-def frame_energy(wav_path: Path, frame: float = FRAME_SECONDS):
-    """Mean square of each `frame`-second block of a 16 kHz mono s16 WAV."""
-    import wave
-
-    import numpy as np
-
-    with wave.open(str(wav_path), "rb") as wf:
-        size = round(frame * wf.getframerate())
-        energy = []
-        while block := wf.readframes(size * 4096):
-            samples = np.frombuffer(block, dtype=np.int16).astype(np.float32) / 32768.0
-            usable = len(samples) // size * size
-            energy.append((samples[:usable].reshape(-1, size) ** 2).mean(axis=1))
-    return np.concatenate(energy) if energy else np.zeros(0, dtype=np.float32)
-
-
-def quiet_spans(
-    energy,
-    duration: float,
-    frame: float = FRAME_SECONDS,
-    shortest: float = SHORTEST_WINDOW,
-    longest: float = WINDOW_SECONDS,
-) -> list[tuple[float, float]]:
-    """Cover `[0, duration)` with windows that end at the quietest moment.
-
-    Each window is between `shortest` and `longest` seconds long and ends at
-    the minimum of the energy averaged over QUIET_SPAN; the last one takes
-    whatever is left once that fits in `longest`.
-    """
-    import numpy as np
-
-    width = max(round(QUIET_SPAN / frame), 1)
-    smooth = np.convolve(energy, np.ones(width) / width, mode="same") if len(energy) else energy
-    spans = []
-    start = 0.0
-    while duration - start > longest:
-        low = round((start + shortest) / frame)
-        high = round(min(start + longest, duration - MIN_TAIL) / frame)
-        window = smooth[low : min(high, len(smooth)) + 1]
-        cut = (low + int(np.argmin(window))) * frame if len(window) else start + longest
-        spans.append((start, cut))
-        start = cut
-    if duration > start:
-        spans.append((start, duration))
-    return spans
-
-
-def _key(text: str) -> str:
-    return _IGNORED.sub("", unicodedata.normalize("NFKC", text))
-
-
 def collapse_repeats(
     words: list[tuple[float, float, str]],
     keep: int = MAX_REPEATS,
@@ -195,7 +152,7 @@ def collapse_repeats(
     `おや`. A repeat run is only cut when it goes past `keep` copies: three
     laughs stay, a fiftieth `さ` goes.
     """
-    keys = [_key(word[2]) for word in words]
+    keys = [repeat_key(word[2]) for word in words]
     result = []
     index = 0
     while index < len(words):
@@ -214,8 +171,3 @@ def collapse_repeats(
             result.append(words[index])
             index += 1
     return result
-
-
-def collapse_text(text: str, keep: int = MAX_REPEATS) -> str:
-    """The loop guard for text without timestamps: 1–12 characters repeated."""
-    return re.sub(rf"(.{{1,12}}?)\1{{{keep},}}", lambda m: m.group(1) * keep, text)

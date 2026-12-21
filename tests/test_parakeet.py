@@ -49,9 +49,10 @@ def test_optional_backends_download_their_own_repo(monkeypatch, backend):
     ]
 
 
-def test_parakeet_needs_no_install():
+def test_parakeet_needs_no_install(monkeypatch):
+    monkeypatch.setattr(engine_install, "engine_available", lambda engine: False)
     assert catalog.ENGINES["parakeet"].install_extra == ""
-    assert engine_install.engine_install_hint("parakeet") == "uv sync"
+    assert engine_install.engine_install_hint("parakeet") == "uv sync --inexact"
 
 
 def test_onnx_files_are_exactly_what_onnx_asr_loads():

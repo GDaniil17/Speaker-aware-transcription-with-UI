@@ -11,12 +11,9 @@ import streamlit as st
 from speaker_transcribe.catalog import (
     DEFAULT_WHISPER_MODEL,
     DIARIZATION_MODEL,
-    ENGINE_LANGUAGE_LISTS,
     ENGINES,
     GIGAAM_MODELS,
     GIGAAM_VERSIONS,
-    HARDWARE_LABELS,
-    MODEL_GUIDANCE,
     WHISPER_LANGUAGES,
     WHISPER_MODELS,
     gigaam_languages,
@@ -30,7 +27,12 @@ from speaker_transcribe.chunking import (
     parse_ladder,
 )
 from speaker_transcribe.config import Settings, get_hf_token
-from speaker_transcribe.engine_install import engine_install_hint, install_command, install_engine
+from speaker_transcribe.engine_install import (
+    engine_install_hint,
+    install_command,
+    install_engine,
+    replaced_engine,
+)
 from speaker_transcribe.file_queue import max_file_workers
 from speaker_transcribe.hub import diarization_model_cached
 from speaker_transcribe.model_downloads import (
@@ -48,10 +50,10 @@ from speaker_transcribe.runtime import (
     detect_device,
     engine_available,
     faster_whisper_available,
-    hardware_profile,
     mlx_available,
     parakeet_backend,
 )
+from speaker_transcribe.ui import guide
 from speaker_transcribe.ui.formatting import format_duration, format_size
 from speaker_transcribe.ui.i18n import locale_key, progress_text, tr
 
@@ -166,7 +168,9 @@ def _hardware_options(engine, model):
                 st.caption(tr("This model uses CPU."))
                 selected = "cpu"
             options.update(
-                device=selected if engine == "cohere" or selected.startswith("cuda") else "cpu",
+                device=selected
+                if engine in ("cohere", "qwen3-asr") or selected.startswith("cuda")
+                else "cpu",
                 compute_type="float16" if selected.startswith("cuda") else "int8",
                 gigaam_device="mps" if selected == "mps" else "cpu",
                 diarization_device=selected if selected.startswith("cuda") else "cpu",
@@ -201,6 +205,7 @@ def render_sidebar(basic_mode: bool) -> Choices:
 
         engine, engine_ok = _engine_picker(basic_mode)
         options, resolved_backend = _model_and_language(engine, basic_mode)
+        guide.hint(engine, options["language"])
         options.update(_hardware_options(engine, str(options["whisper_model"])))
         if "backend" in options and options["backend"] != "auto":
             resolved_backend = str(options["backend"])
@@ -230,7 +235,13 @@ def render_sidebar(basic_mode: bool) -> Choices:
                 value=True,
                 help=tr("Choose recordings and formats before downloading."),
             )
-        _guidance()
+        if st.button(
+            tr("Which model should I choose?"),
+            key="guide_open_sidebar",
+            icon=":material/help:",
+            use_container_width=True,
+        ):
+            guide.open_guide(options["language"])
     return Choices(
         engine=engine,
         engine_ok=engine_ok,
@@ -280,6 +291,12 @@ def _engine_picker(basic_mode: bool) -> tuple[str, bool]:
 
 def _install_engine_prompt(engine: str) -> None:
     st.warning(tr("This engine needs an optional package."))
+    if replaced := replaced_engine(engine):
+        st.caption(
+            tr("Installing it removes {engine}: they need different Transformers versions.").format(
+                engine=ENGINES[replaced].label
+            )
+        )
     if install_command(engine) is None:
         st.caption(tr("Run this app from the project environment to install here."))
         st.code(engine_install_hint(engine), language="bash")
@@ -734,25 +751,3 @@ def _whisper_parameters(resolved_backend: str) -> dict[str, object]:
         if resolved_backend != "mlx":
             options["batch_size"] = int(st.slider(tr("Batch size"), 1, 32, 8, 1, key="batch_size"))
     return options
-
-
-def _guidance() -> None:
-    with st.expander(tr("Which model should I choose?")):
-        profile = hardware_profile()
-        st.caption(HARDWARE_LABELS[profile])
-        for eng_label, rec_model, why in MODEL_GUIDANCE[profile]:
-            st.markdown(f"- **{eng_label}** · `{rec_model}` — {tr(why)}")
-        with st.expander(tr("Supported languages")):
-            eng_filter = st.selectbox(
-                tr("Engine"),
-                list(ENGINE_LANGUAGE_LISTS),
-                format_func=lambda k: ENGINES[k].label,
-                key="lang_list_engine",
-            )
-            langs = ENGINE_LANGUAGE_LISTS[eng_filter]
-            st.caption(f"{len(langs)} {tr('languages')}")
-            rows = "".join(
-                f"| {name.title()} | `{code}` |\n"
-                for code, name in sorted(langs.items(), key=lambda kv: kv[1])
-            )
-            st.markdown(f"| {tr('Language')} | {tr('Code')} |\n| --- | --- |\n{rows}")

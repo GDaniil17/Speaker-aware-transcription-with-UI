@@ -4,13 +4,8 @@ import wave
 
 import numpy as np
 
-from speaker_transcribe.engines.cohere import (
-    FRAME_SECONDS,
-    collapse_repeats,
-    collapse_text,
-    frame_energy,
-    quiet_spans,
-)
+from speaker_transcribe.chunking import FRAME_SECONDS, frame_energy, quiet_spans
+from speaker_transcribe.engines.cohere import collapse_repeats, collapse_text
 
 
 def timed(*texts):
@@ -84,3 +79,95 @@ def test_short_repeats_and_ordinary_speech_are_left_alone():
 def test_text_without_timestamps_is_trimmed_the_same_way():
     assert collapse_text("ボーカル" * 20 + "終わり") == "ボーカル" * 3 + "終わり"
     assert collapse_text("ははは、そうだね") == "ははは、そうだね"
+
+
+def write_wav(path, samples):
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(16000)
+        wf.writeframes(samples.astype(np.int16).tobytes())
+    return path
+
+
+def test_window_cut_matches_the_sliced_wav(tmp_path):
+    from speaker_transcribe.audio import read_wav_samples, slice_wav
+    from speaker_transcribe.engines.cohere import window_samples
+
+    path = write_wav(tmp_path / "ramp.wav", np.arange(16000 * 3) % 30000)
+    samples = read_wav_samples(path)
+    for start, end in [(0.0, 3.0), (0.123456, 1.987654), (2.5, 9.0)]:
+        cut = slice_wav(path, tmp_path / "cut.wav", start, end)
+        assert np.array_equal(window_samples(samples, start, end), read_wav_samples(cut))
+
+
+def test_only_apple_gpu_batches_windows():
+    from speaker_transcribe.engines.cohere import MPS_WINDOW_BATCH, window_batch
+
+    assert window_batch("mps") == MPS_WINDOW_BATCH > 1
+    assert window_batch("cpu") == window_batch("cuda") == window_batch("cuda:1") == 1
+
+
+class _Inputs(dict):
+    def to(self, *args, **kwargs):
+        return self
+
+
+class _FakeProcessor:
+    """Answers each clip with its own length, so a misordered batch shows up."""
+
+    def __init__(self):
+        self.calls = []
+
+    def apply_transcription_request(self, audio, **kwargs):
+        clips = audio if isinstance(audio, list) else [audio]
+        self.calls.append(len(clips))
+        return _Inputs(lengths=[len(c) for c in clips], attention_mask=None, audio_chunk_index=None)
+
+    def decode(self, sequences, **kwargs):
+        return [f"n{n}" for n in sequences]
+
+    def align_word_timestamps(self, texts, logits, mask, **kwargs):
+        return [{"text": t, "chunks": [{"text": t, "timestamp": (0.5, 1.5)}]} for t in texts]
+
+
+class _FakeModel:
+    device = "cpu"
+    dtype = None
+
+    def generate(self, lengths, **kwargs):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(sequences=lengths, alignment_logits=None)
+
+
+def test_batched_windows_give_the_same_segments_in_order(tmp_path, monkeypatch):
+    from speaker_transcribe.config import Settings
+    from speaker_transcribe.engines import cohere
+
+    audio = np.full(16000 * 70, 8000)
+    for pause in (23.0, 47.0):
+        audio[int(pause * 16000) : int((pause + 0.4) * 16000)] = 0
+    path = write_wav(tmp_path / "talk.wav", audio)
+    spans = quiet_spans(frame_energy(path), 70.0)
+    assert len(spans) == 3
+
+    monkeypatch.setattr(cohere, "engine_available", lambda name: True)
+    monkeypatch.setattr(cohere, "model_repos", lambda *a: [("repo", [])])
+
+    def run(device):
+        processor = _FakeProcessor()
+        monkeypatch.setattr(cohere, "cached_model", lambda key, load: (processor, _FakeModel()))
+        settings = Settings(device=device, language="ja")
+        segments = list(cohere.transcribe(path, settings, [], {}, None))
+        return processor.calls, [(s.start, s.end, s.text) for s in segments]
+
+    gpu_calls, gpu_segments = run("mps")
+    cpu_calls, cpu_segments = run("cpu")
+    assert gpu_calls == [3] and cpu_calls == [1, 1, 1]
+    assert gpu_segments == cpu_segments
+    expected = [
+        (start + 0.5, start + 1.5, f"n{int(end * 16000) - int(start * 16000)}")
+        for start, end in spans
+    ]
+    assert gpu_segments == expected

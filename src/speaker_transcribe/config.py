@@ -103,7 +103,12 @@ class Settings:
             raise ValueError("parallel_diarization must be 'auto', 'on' or 'off'")
         if not self.device or not self.compute_type:
             dev, ct = detect_device()
-            if not self.device and self.engine == "cohere" and dev == "cpu" and mps_available():
+            if (
+                not self.device
+                and self.engine in ("cohere", "qwen3-asr")
+                and dev == "cpu"
+                and mps_available()
+            ):
                 dev = "mps"
             self.device = self.device or dev
             self.compute_type = self.compute_type or ct
@@ -112,4 +117,4 @@ class Settings:
         if self.backend == "auto":
             self.backend = detect_backend()
         if self.beam_size is None:
-            self.beam_size = auto_beam_size(self.device)
+            self.beam_size = auto_beam_size(self.device, self.engine)

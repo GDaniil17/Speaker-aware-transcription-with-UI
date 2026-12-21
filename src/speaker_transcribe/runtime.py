@@ -114,8 +114,16 @@ def detect_diarization_device() -> str:
     return "cpu"
 
 
-def auto_beam_size(device: str) -> int:
-    """Beam size on auto: 1 (greedy) on CPU, 5 on GPU."""
+# Qwen3-ASR beam on auto: greedy. On a Japanese anime episode with background
+# music beam 4 moved CER only 39.6 % -> 39.3 % and took 3.6x longer (612 s vs
+# 168 s on an Apple GPU), so a larger beam is left to an explicit choice.
+QWEN3_AUTO_BEAMS = 1
+
+
+def auto_beam_size(device: str, engine: str = "whisper") -> int:
+    """Beam size on auto: Qwen3-ASR greedy; Whisper 5 on CUDA, 1 (greedy) elsewhere."""
+    if engine == "qwen3-asr":
+        return QWEN3_AUTO_BEAMS
     return 5 if device.startswith("cuda") else 1
 
 

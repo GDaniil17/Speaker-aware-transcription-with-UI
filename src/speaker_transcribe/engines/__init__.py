@@ -10,7 +10,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from speaker_transcribe.config import Settings
-from speaker_transcribe.engines.common import ProgressBarFn, ProgressFn
+from speaker_transcribe.engines.common import ProgressBarFn, ProgressFn, guard_segments
 from speaker_transcribe.transcript import TranscriptSegment
 
 
@@ -40,6 +40,7 @@ def transcribe(
             run = whisper.transcribe_mlx
         else:
             run = whisper.transcribe_faster_whisper
-        yield from run(wav_path, settings, diar, sp_map, progress, on_progress)
+        # Whisper can loop on one syllable through music; cut such runs.
+        yield from guard_segments(run(wav_path, settings, diar, sp_map, progress, on_progress))
         return
     yield from engine.transcribe(wav_path, settings, diar, sp_map, progress, on_progress)

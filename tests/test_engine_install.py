@@ -5,7 +5,12 @@ import pytest
 from speaker_transcribe import engine_install
 
 
+def installed(monkeypatch, *engines):
+    monkeypatch.setattr(engine_install, "engine_available", lambda engine: engine in engines)
+
+
 def test_install_command_is_a_fixed_uv_sync_in_the_project_venv(monkeypatch, tmp_path):
+    installed(monkeypatch)
     monkeypatch.setattr(engine_install.sys, "prefix", str(tmp_path / ".venv"))
     monkeypatch.setattr(engine_install.shutil, "which", lambda name: f"/usr/bin/{name}")
 
@@ -20,11 +25,34 @@ def test_install_command_is_a_fixed_uv_sync_in_the_project_venv(monkeypatch, tmp
     assert engine_install.install_command("unknown", tmp_path) is None
 
 
-def test_install_hint_works_without_make():
+def test_install_hint_works_without_make(monkeypatch):
+    installed(monkeypatch)
     assert (
         engine_install.engine_install_hint("sensevoice") == "uv sync --inexact --extra sensevoice"
     )
-    assert engine_install.engine_install_hint("gigaam") == "uv sync"
+    assert engine_install.engine_install_hint("gigaam") == "uv sync --inexact"
+    assert engine_install.engine_install_hint("whisper") == ""
+
+
+def test_other_installs_keep_the_installed_qwen3_asr_or_cohere(monkeypatch):
+    installed(monkeypatch, "qwen3-asr")
+    assert engine_install.engine_install_hint("sensevoice") == (
+        "uv sync --inexact --extra sensevoice --extra qwen3-asr"
+    )
+    assert engine_install.engine_install_hint("gigaam") == "uv sync --inexact --extra qwen3-asr"
+    assert engine_install.replaced_engine("sensevoice") is None
+    assert engine_install.replaced_engine("qwen3-asr") is None
+
+    installed(monkeypatch, "cohere")
+    assert engine_install.engine_install_hint("parakeet") == "uv sync --inexact --extra cohere"
+
+
+def test_installing_cohere_or_qwen3_asr_replaces_the_other(monkeypatch):
+    installed(monkeypatch, "qwen3-asr")
+    assert engine_install.engine_install_hint("cohere") == "uv sync --inexact --extra cohere"
+    assert engine_install.replaced_engine("cohere") == "qwen3-asr"
+    installed(monkeypatch, "cohere")
+    assert engine_install.replaced_engine("qwen3-asr") == "cohere"
 
 
 def test_install_command_rejects_other_python_environment(monkeypatch, tmp_path):

@@ -226,6 +226,9 @@ RU: dict[str, str] = {
     "Model is ready": "Модель готова",
     "Install the engine first": "Сначала установите движок",
     "This engine needs an optional package.": "Для этого движка нужен дополнительный пакет.",
+    "Installing it removes {engine}: they need different Transformers versions.": (
+        "Установка удалит {engine}: им нужны разные версии Transformers."
+    ),
     "Install engine": "Установить движок",
     "Installing engine…": "Установка движка…",
     "Engine installation failed": "Не удалось установить движок",
@@ -250,9 +253,7 @@ RU: dict[str, str] = {
         "Чтобы скачать модель для разделения говорящих, один раз потребуется токен Hugging Face."
     ),
     "Which model should I choose?": "Какую модель выбрать?",
-    "Supported languages": "Поддерживаемые языки",
     "languages": "языков",
-    "Code": "Код",
     "No speech detected in the selected fragment.": "В выбранном фрагменте речь не найдена.",
     "Speaker-aware transcription": "Расшифровка с разделением говорящих",
     "Transcribe locally and identify speakers. Your files stay on this machine.": (
@@ -299,40 +300,6 @@ RU: dict[str, str] = {
         "Для этого шага видно время, но нет процента выполнения."
     ),
     "Last run": "Последний запуск",
-    "Best multilingual quality; float16 on CUDA keeps large models fast.": (
-        "Высокое качество для разных языков; на CUDA крупные модели работают быстрее."
-    ),
-    "Very fast for the 25 EU languages, language auto-detected.": (
-        "Быстро распознаёт 25 европейских языков, язык определяет сама."
-    ),
-    "Strong accuracy across 30 languages; the heaviest, wants GPU VRAM.": (
-        "Точная модель для 30 языков; потребуется много памяти видеокарты."
-    ),
-    "Near-large quality at high speed on the Apple GPU.": (
-        "Близкое к large качество при высокой скорости на графике Apple."
-    ),
-    "Fast EU-language transcription; faster still with parakeet-mlx on the GPU.": (
-        "Быстро распознаёт европейские языки; ещё быстрее с parakeet-mlx на графике."
-    ),
-    "Good for Chinese, Cantonese, English, Japanese, and Korean audio.": (
-        "Подходит для китайского, кантонского, английского, японского и корейского."
-    ),
-    "Russian audio with punctuation, very fast on the CPU cores.": (
-        "Русская речь с пунктуацией, очень быстро на процессоре."
-    ),
-    "Best speed/quality balance on CPU (int8); avoid large-v3 (slow).": (
-        "Хороший баланс скорости и качества на процессоре (int8)."
-    ),
-    "Fastest option for English-only audio.": "Самый быстрый вариант для английской речи.",
-    "~15× faster than Whisper for its 5 languages — great on CPU.": (
-        "Быстрая модель для пяти языков; хорошо работает на процессоре."
-    ),
-    "Best choice for Russian on CPU: fast ONNX model, no PyTorch needed.": (
-        "Удобный выбор для русской речи на процессоре: быстрая ONNX-модель."
-    ),
-    "Kazakh, Uzbek, Georgian and other CIS languages, plus major European ones.": (
-        "Казахский, узбекский, грузинский и другие языки СНГ, а также основные европейские."
-    ),
     # GigaAM version and model picker
     "GigaAM version": "Версия GigaAM",
     "v4 supports Russian and English, Multilingual-v2 supports 21 languages; "
@@ -384,6 +351,135 @@ RU: dict[str, str] = {
         "Нет предпросмотра для файлов больше 150 МБ: сервер не раздаёт статические файлы. "
         "Перезапустите приложение, чтобы применить enableStaticServing из .streamlit/config.toml."
     ),
+    (
+        "**Speed** is measured in this project on an Apple M4 Pro (8 performance cores, 24 "
+        "GB): its CPU for “CPU only”; for “Mac with Apple chip”, whatever the engine runs "
+        "on there by default. A four-core laptop can be several times slower. NVIDIA GPUs "
+        "were not measured; there every GPU engine is faster than on a Mac."
+    ): (
+        "**Скорость** измерена в этом проекте на Apple M4 Pro (8 производительных ядер, 24 "
+        "ГБ): на его процессоре для «Только процессор»; для «Mac на Apple-чипе» — на том, "
+        "на чём движок работает там по умолчанию. Четырёхъядерный ноутбук может быть в "
+        "несколько раз медленнее. Видеокарты NVIDIA не измерялись; на них любой GPU-движок "
+        "быстрее, чем на Mac."
+    ),
+    (
+        "**Japanese:** measured here on a 24-minute anime episode with background music "
+        "against subtitles: Cohere 2.0 34 %, Qwen3-ASR 40 %, Whisper turbo 45–46 % "
+        "character errors."
+    ): (
+        "**Японский:** измерено здесь на 24-минутной серии аниме с музыкой, по субтитрам: "
+        "ошибок в символах у Cohere 2.0 — 34 %, у Qwen3-ASR — 40 %, у Whisper turbo — 45–46 "
+        "%."
+    ),
+    (
+        "**English:** Hugging Face Open ASR Leaderboard, average WER over seven datasets: "
+        "Cohere Transcribe 2.0 4.4 %, Parakeet v3 6.3 %."
+    ): (
+        "**Английский:** Hugging Face Open ASR Leaderboard, средний WER по семи наборам: "
+        "Cohere Transcribe 2.0 — 4,4 %, Parakeet v3 — 6,3 %."
+    ),
+    ("**Russian and CIS languages:** GigaAM authors' evaluations; the speed is measured here."): (
+        "**Русский и языки СНГ:** оценки авторов GigaAM; скорость измерена здесь."
+    ),
+    ("**Chinese, Cantonese, Korean:** reported by the model authors, not measured here."): (
+        "**Китайский, кантонский, корейский:** по данным авторов моделей, здесь не измерялось."
+    ),
+    "99 languages and language detection; the choice for anything not listed here.": (
+        "99 языков и автоопределение языка; выбор для всего, чего нет в списке."
+    ),
+    "99 languages; fast enough on an ordinary CPU, less accurate than large models.": (
+        "99 языков; достаточно быстрая на обычном процессоре, но менее точная, чем большие модели."
+    ),
+    "Accurate and very fast for 25 European languages; detects the language itself.": (
+        "Точная и очень быстрая для 25 европейских языков; сама определяет язык."
+    ),
+    "All languages": "Все языки",
+    "Alternative": "Альтернатива",
+    "Arabic and Vietnamese": "Арабский и вьетнамский",
+    (
+        "Best on Japanese in our test: 34 % character errors on an anime "
+        "episode with music, against 46 % for Whisper."
+    ): (
+        "Лучшая на японском в нашем тесте: 34 % ошибок в символах на серии "
+        "аниме с музыкой против 46 % у Whisper."
+    ),
+    "Best pick": "Лучший выбор",
+    "Built for Russian and the languages of the CIS; Whisper is weak on most of them.": (
+        "Сделана для русского и языков СНГ; Whisper на большинстве из них слаб."
+    ),
+    "By language": "По языку",
+    "CPU only": "Только процессор",
+    "Chinese and Cantonese": "Китайский и кантонский",
+    "Chinese, Cantonese, Japanese, Korean and English, fast on a CPU.": (
+        "Китайский, кантонский, японский, корейский и английский; быстрая на процессоре."
+    ),
+    "Computer": "Компьютер",
+    "Engine languages": "Языки движков",
+    "English": "Английский",
+    "For recordings that mix languages: detects the language itself.": (
+        "Для записей на нескольких языках: сама определяет язык."
+    ),
+    "For {language}, {engine} is the better choice on this computer: {why}": (
+        "Для языка «{language}» на этом компьютере лучше {engine}: {why}"
+    ),
+    "German, French, Spanish, Italian, Dutch, Polish, Portuguese, Greek": (
+        "Немецкий, французский, испанский, итальянский, нидерландский, "
+        "польский, португальский, греческий"
+    ),
+    "Japanese": "Японский",
+    "Kazakh, Uzbek, Georgian, Armenian and other CIS languages": (
+        "Казахский, узбекский, грузинский, армянский и другие языки СНГ"
+    ),
+    "Korean": "Корейский",
+    "Language of the recording": "Язык записи",
+    "Mac with Apple chip": "Mac на Apple-чипе",
+    "NVIDIA GPU": "Видеокарта NVIDIA",
+    "Not sure / several languages": "Не знаю / несколько языков",
+    "Other languages, or not sure": "Другие языки или не знаю",
+    "Russian": "Русский",
+    "Speed": "Скорость",
+    "Speed: × real time, measured on an Apple M4 Pro; — = not measured.": (
+        "Скорость: во сколько раз быстрее реального времени, на Apple M4 Pro; — = не измерялось."
+    ),
+    "Strong on Chinese and Cantonese; 30 languages. Needs a GPU and 10–18 GB of memory.": (
+        "Сильна на китайском и кантонском; 30 языков. Нужны GPU и 10–18 ГБ памяти."
+    ),
+    "Switch to {engine}": "Переключить на {engine}",
+    "The most accurate on Russian, with punctuation; the fastest engine here.": (
+        "Самая точная на русском, с пунктуацией; самый быстрый движок в приложении."
+    ),
+    "The most accurate on its 14 languages; on a CPU still faster than real time.": (
+        "Самая точная на своих 14 языках; даже на процессоре быстрее реального времени."
+    ),
+    (
+        "The most accurate open model on its 14 languages: 4.4 % English WER on "
+        "the Open ASR Leaderboard; best on Japanese anime in our test."
+    ): (
+        "Самая точная открытая модель на своих 14 языках: 4,4 % WER на "
+        "английском в Open ASR Leaderboard; лучшая на японском аниме в нашем "
+        "тесте."
+    ),
+    "This is another computer type; switch back to yours to apply a pick.": (
+        "Это другой тип компьютера; чтобы применить выбор, вернитесь к своему."
+    ),
+    "Twice as fast as Cohere 2.0 and four times smaller, a little less accurate.": (
+        "Вдвое быстрее Cohere 2.0 и вчетверо меньше, чуть менее точная."
+    ),
+    "Ukrainian, Czech, Swedish and other EU languages": (
+        "Украинский, чешский, шведский и другие языки ЕС"
+    ),
+    "Use this": "Использовать",
+    "Model guide": "Выбор модели",
+    "Very fast, runs well on a CPU; slightly less accurate than Cohere (6.3 % WER).": (
+        "Очень быстрая, хорошо работает на процессоре; чуть менее точная, чем Cohere (6,3 % WER)."
+    ),
+    "Where the numbers come from": "Откуда цифры",
+    "about {minutes} min per hour of audio ({times}× real time)": (
+        "около {minutes} мин на час аудио (в {times} раз быстрее реального времени)"
+    ),
+    "speed not measured on this hardware": "скорость на этом железе не измерялась",
+    "{size} GB download": "загрузка {size} ГБ",
 }
 
 

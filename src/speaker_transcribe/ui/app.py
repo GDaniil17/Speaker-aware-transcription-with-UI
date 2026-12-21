@@ -9,7 +9,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from speaker_transcribe.ui import media
+from speaker_transcribe.ui import guide, media
 from speaker_transcribe.ui.formatting import format_duration, format_size
 from speaker_transcribe.ui.i18n import locale_key, remember_locale, tr
 from speaker_transcribe.ui.library import (
@@ -54,8 +54,11 @@ def main(app_dir: Path) -> None:
     if "recordings" not in st.session_state:
         st.session_state.recordings, st.session_state.read_errors = load_library()
     library = st.session_state.recordings
-    brand, focus = st.columns([4, 1], vertical_alignment="center")
+    brand, help_column, focus = st.columns([4, 1.5, 1], vertical_alignment="center")
     brand.title("◉  Speaker Transcribe   ·   Studio")
+    wants_guide = help_column.button(
+        tr("Model guide"), icon=":material/help:", key="guide_open_header"
+    )
     if library and focus.toggle(tr("Focus mode"), key="studio_focus"):
         st.html("""<style>
         [data-testid="stSidebar"],[data-testid="stSidebarCollapsedControl"],
@@ -66,6 +69,8 @@ def main(app_dir: Path) -> None:
         .stMainBlockContainer {max-width:1220px}
         </style>""")
     choices = render_sidebar(basic_mode)
+    if wants_guide:
+        guide.open_guide(choices.options.get("language"))
     for message in st.session_state.read_errors:
         st.warning(message)
     if "pending_batch" in st.session_state:

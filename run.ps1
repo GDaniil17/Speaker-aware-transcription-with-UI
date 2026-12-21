@@ -3,7 +3,7 @@
 # system-wide and no administrator rights are needed.
 #
 #   .\run.bat            Quick start: Whisper on the CPU, no account or token needed.
-#   .\run.bat --full     Everything: speaker identification, all ASR engines, CLI.
+#   .\run.bat --full     Speaker identification, the other ASR engines, CLI.
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -17,8 +17,9 @@ foreach ($arg in $args) {
             Write-Host 'Usage: run.bat [--full]'
             Write-Host ''
             Write-Host '  (no option)  Quick start: Whisper transcription on the CPU, no token needed.'
-            Write-Host '  --full       Everything: speaker identification (pyannote), all ASR'
-            Write-Host '               engines and the transcribe CLI. Downloads PyTorch (a few GB).'
+            Write-Host '  --full       Speaker identification (pyannote), the packages for the other'
+            Write-Host '               ASR engines and the transcribe CLI, in .venv (more with CUDA).'
+            Write-Host '               Models download on first use.'
             exit 0
         }
         default {
@@ -105,10 +106,14 @@ function Get-StreamlitArgs([string]$port) {
 
 # --- full setup: the locked project environment in .venv -----------------------
 if ($full) {
-    Write-Host 'Preparing the full environment (.venv): Whisper, speaker identification, all engines...'
-    # Every engine: Parakeet and GigaAM are core, Qwen3-ASR and SenseVoice are
-    # extras. --inexact keeps anything else installed earlier.
-    Invoke-Checked $uv @('sync', '--inexact', '--extra', 'qwen3-asr', '--extra', 'sensevoice') 'Installing the project'
+    Write-Host 'Preparing the full environment (.venv): speaker identification and the engine packages. Models download when you first use them...'
+    # Parakeet and GigaAM are core, SenseVoice is an extra. Qwen3-ASR needs
+    # Transformers 4.x and Cohere 5.x, so only one of them fits: keep Cohere once
+    # it was installed from the app, else install Qwen3-ASR. --inexact keeps
+    # anything else installed earlier.
+    $side = 'qwen3-asr'
+    if (Test-Path '.venv\Lib\site-packages\transformers-5.*.dist-info') { $side = 'cohere' }
+    Invoke-Checked $uv @('sync', '--inexact', '--extra', $side, '--extra', 'sensevoice') 'Installing the project'
     if (-not (Test-Path -LiteralPath '.env')) {
         Copy-Item '.env.example' '.env'
         Write-Host 'Created .env. Speaker identification needs a Hugging Face token once: see README.md.'

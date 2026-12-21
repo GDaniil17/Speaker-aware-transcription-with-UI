@@ -71,3 +71,38 @@ def test_cpu_threads_are_applied_and_part_of_model_cache_key(
 def test_negative_cpu_limits_are_rejected(field):
     with pytest.raises(ValueError, match="nonnegative"):
         Settings(**{field: -1})
+
+
+def test_whisper_output_passes_the_loop_guard(monkeypatch, tmp_path):
+    from speaker_transcribe import engines
+    from speaker_transcribe.transcript import TranscriptSegment
+
+    looped = [TranscriptSegment(float(i), i + 1.0, "SPEAKER_00", "うん。") for i in range(8)]
+    looped.append(TranscriptSegment(8.0, 9.0, "SPEAKER_00", "あ" * 200 + "終わり"))
+    monkeypatch.setattr(whisper, "transcribe_mlx", lambda *args: iter(looped))
+    settings = Settings(engine="whisper", backend="mlx", diarize=False)
+
+    texts = [s.text for s in engines.transcribe(tmp_path / "a.wav", settings, [], {}, None)]
+
+    assert texts == ["うん。"] * 3 + ["あああ終わり"]
+
+
+def test_loop_guard_keeps_ordinary_repeats():
+    from speaker_transcribe.transcript import TranscriptSegment
+
+    segs = [
+        TranscriptSegment(0.0, 1.0, "A", t) for t in ("はい", "はい。", "はい", "いいえ", "はい")
+    ]
+    assert [s.text for s in common.guard_segments(segs)] == [
+        "はい",
+        "はい。",
+        "はい",
+        "いいえ",
+        "はい",
+    ]
+
+
+def test_qwen3_asr_is_greedy_on_auto_even_on_cuda():
+    assert Settings(engine="qwen3-asr", device="cuda").beam_size == 1
+    assert Settings(engine="qwen3-asr", device="cpu", beam_size=4).beam_size == 4
+    assert Settings(engine="whisper", device="cuda").beam_size == 5
