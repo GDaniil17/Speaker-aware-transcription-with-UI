@@ -23,7 +23,7 @@ SRT, VTT, JSON, DOCX или Markdown.
   показываются субтитры, любую строку можно исправить прямо в тексте.
 - **Субтитры и данные.** Экспорт в `.txt`, `.srt`, `.vtt`, `.json`, `.docx` и `.md`, с именами
   говорящих или без них.
-- **Шесть движков.** Whisper (99 языков), NVIDIA Parakeet, Qwen3-ASR, Cohere
+- **Восемь движков.** Whisper (99 языков), NVIDIA Parakeet, Canary 1B v2, Voxtral Mini 4B Realtime, Qwen3-ASR, Cohere
   Transcribe 2, SenseVoice и GigaAM (v4 для русского и английского, Multilingual-v2
   для 21 языка, v3 / v2 для русского).
 - **Использует ваше железо.** Графика Apple Silicon через MLX, видеокарты NVIDIA через
@@ -160,6 +160,8 @@ Mac с чипом M-серии и macOS 14+, а в остальных случа
 определение говорящих.
 
 ### Как включить определение говорящих
+
+В полном режиме включите определение говорящих и выберите [NVIDIA Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization) для автоматического разделения до восьми голосов без токена. Инструкция ниже относится к pyannote.
 
 Модель разделения говорящих
 ([pyannote/speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1))
@@ -298,11 +300,36 @@ FFmpeg строит дорожку по частям. Клик по ней пе�
 не поддерживает видео, плеер переключается на звук. Для этого нужна раздача
 статических файлов.
 
+### Повторное распознавание и словари
+
+Выделите слова внутри одной реплики и нажмите **Распознать фрагмент**.
+Время оценивается по позиции символов. Прослушайте отрывок и уточните границы
+в секундах. Сравните итоговую строку перед заменой. Исходная версия сохраняется.
+Для нескольких реплик выберите диапазон строк целиком (до трёх минут).
+
+В **Настройки → Словари** задайте имя и вставьте по одной записи на строку.
+Сохраните и активируйте словарь. Для CLI используйте UTF-8 TXT и `--dictionary terms.txt`.
+
+```text
+Анна Волкова
+PostgreSQL
+постгрес => PostgreSQL
+```
+
+**Whisper и Qwen3-ASR** получают термины и правые части правил как подсказку
+через запятую. Ручной `--prompt` — обычный текст, например `Анна Волкова, PostgreSQL`,
+без инструкций и JSON. Подсказка не гарантирует точное написание.
+**Все движки** после распознавания заменяют целые слова и фразы по правилам
+`исходный текст => замена` без учёта регистра, за один проход.
+Для GigaAM, Parakeet, Cohere, SenseVoice, Canary и Voxtral работают только правила.
+
 ## Движки и модели
 
 | Движок | Модель | Языки | Полный режим (`--full`) |
 | --- | --- | --- | --- |
 | **Whisper** | `tiny` … `large-v3`, `large-v3-turbo`, `distil-*` | 99 языков | уже включён |
+| [Canary 1B v2](https://huggingface.co/nvidia/canary-1b-v2) | `canary-1b-v2` | 25, укажите язык. Перевод с английского или на английский | Установить движок |
+| [Voxtral Mini 4B Realtime](https://huggingface.co/mistralai/Voxtral-Mini-4B-Realtime-2602) | `Voxtral-Mini-4B-Realtime-2602` | 13, автоопределение. Обработка файлов | Установить движок |
 | **Parakeet** (NVIDIA) | `parakeet-tdt-0.6b-v3` | 25 европейских, язык определяет сама | уже включён |
 | **Qwen3-ASR** | `Qwen3-ASR-1.7B` + выравнивание по словам | 30 | ставится по умолчанию; заменяется Cohere, если поставить её |
 | **Cohere Transcribe 2** | `cohere-transcribe-2.0`, `cohere-transcribe-2.0-nano` | 14, включая японский, есть автоопределение | кнопка **Установить движок** в приложении; заменяет Qwen3-ASR |
@@ -392,6 +419,19 @@ Cohere не установлены; их добавляет кнопка **Ус�
 [Замеры на Mac](docs/mac-file-queue.md) показывают время обработки очереди в 1, 2 и 4 процессах.
 
 ## Командная строка
+
+Canary, Voxtral и Nemotron используют отдельное окружение `.venv-speech`.
+Установите его кнопкой в полном режиме или из корня проекта через uv.
+Метки времени Canary и Voxtral соответствуют окнам аудио, точность до слова не гарантируется.
+Последняя команда измеряет первый и три повторных запуска на вашей записи.
+[Результаты замеров на Apple M4 Pro](docs/studio-speech-benchmark.ru.md)
+
+```bash
+uv run --no-sync python -m speaker_transcribe.speech_env
+uv run --no-sync transcribe --input interview.wav --engine canary --language en --diarizer nemotron
+uv run --no-sync transcribe --input interview.wav --engine voxtral --no-diarize
+uv run --no-sync python scripts/benchmark_studio.py --audio interview.wav --engine canary --language en --nemotron
+```
 
 Доступна после `./run.sh --full` (или `uv sync`):
 

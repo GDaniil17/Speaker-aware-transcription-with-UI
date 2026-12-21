@@ -239,6 +239,23 @@ toolbar.insertBefore(review, undo);
 toolbar.insertBefore(reviewNote,review);
 const retryLine = control('retryLine', LABELS.retryLine, () => {
   player?.pause();
-  saveDraft(false, {line:selected});
+  const action = {line:selected};
+  const sel = getSelection();
+  const tx = rows[selected]?.querySelector('.tx');
+  if (tx && sel?.rangeCount && !sel.isCollapsed) {
+    const range = sel.getRangeAt(0);
+    if (tx.contains(range.commonAncestorContainer)) {
+      const prefix = document.createRange();
+      prefix.selectNodeContents(tx);
+      prefix.setEnd(range.startContainer, range.startOffset);
+      // Count Unicode code points to match Python substring indexes.
+      const offset = Array.from(prefix.toString()).length;
+      const text = range.toString();
+      if (text.trim()) action.selection = [offset, offset + Array.from(text).length, text];
+    }
+  }
+  saveDraft(false, action);
 });
+// Do not collapse the transcript selection when pressing the button.
+retryLine.onmousedown = e => e.preventDefault();
 actions.insertBefore(retryLine,hint);

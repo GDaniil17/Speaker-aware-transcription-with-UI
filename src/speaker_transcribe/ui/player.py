@@ -194,7 +194,7 @@ def render_transcript(item):
                     "bytes": base64.b64encode(blob).decode(),
                 }
             elif action and "line" in action:
-                st.session_state["retry_line"] = (item.uid, action["line"])
+                st.session_state["retry_line"] = (item.uid, action)
             st.session_state.pop("save_error_" + item.uid, None)
         except OSError as exc:
             st.session_state["save_error_" + item.uid] = str(exc)

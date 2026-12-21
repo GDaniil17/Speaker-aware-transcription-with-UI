@@ -27,12 +27,16 @@ def main():
     parser.add_argument("--lines", type=int, default=1200)
     parser.add_argument("--audio", type=Path, help="Optional short recording for real ASR")
     parser.add_argument("--language", default="en")
-    parser.add_argument("--model", default="large-v3-turbo")
+    parser.add_argument("--engine", choices=["whisper", "canary", "voxtral"], default="whisper")
+    parser.add_argument("--model", default="large-v3-turbo", help="Whisper model")
+    parser.add_argument("--dictionary", type=Path)
+    parser.add_argument("--nemotron", action="store_true")
     parser.add_argument("--backend", default="auto")
     args = parser.parse_args()
     if args.lines < 1:
         parser.error("--lines must be positive")
 
+    from speaker_transcribe.catalog import ENGINES, SPEECH_REPOS
     from speaker_transcribe.config import Settings
     from speaker_transcribe.documents import docx, markdown
     from speaker_transcribe.transcript import TranscriptSegment
@@ -70,8 +74,15 @@ def main():
                 input_path=item.source.path,
                 language=args.language,
                 backend=args.backend,
-                whisper_model=args.model,
-                diarize=False,
+                engine=args.engine,
+                whisper_model=args.model
+                if args.engine == "whisper"
+                else next(iter(ENGINES[args.engine].models)),
+                dictionary=args.dictionary.read_text(encoding="utf-8-sig")
+                if args.dictionary
+                else "",
+                diarize=args.nemotron,
+                **({"diarization_model": SPEECH_REPOS["nemotron"]} if args.nemotron else {}),
             )
             try:
                 for i in range(4):
@@ -81,7 +92,7 @@ def main():
                     if item.error:
                         raise RuntimeError(item.error)
                     print(
-                        f"Whisper {args.model} {settings.backend} run {i + 1}: "
+                        f"{settings.whisper_model} {settings.device} run {i + 1}: "
                         f"{elapsed:.3f}s for {item.duration:.2f}s ({item.duration / elapsed:.1f}x)"
                     )
             finally:

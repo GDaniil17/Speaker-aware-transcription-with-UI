@@ -287,6 +287,8 @@ def _settings(engine, model, language, diarize, min_speakers, max_speakers, path
         raise HTTPException(400, f"Unknown {spec.label} model {model!r}")
     code = None if language == "auto" else language
     languages = gigaam_languages(model) if engine == "gigaam" else spec.languages
+    if engine == "canary" and not code:
+        raise HTTPException(400, "Canary requires a source language")
     if languages is None:
         code = None  # the engine detects the language itself
     elif code is not None and code not in languages:

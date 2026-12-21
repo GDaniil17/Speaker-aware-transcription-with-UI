@@ -13,6 +13,7 @@ from speaker_transcribe.engines.common import ProgressBarFn, ProgressFn, cached_
 from speaker_transcribe.hub import ensure_whisper_model_downloaded
 from speaker_transcribe.runtime import perf_cores
 from speaker_transcribe.transcript import TranscriptSegment, speaker_for
+from speaker_transcribe.vocabulary import prompt
 
 
 def transcribe_mlx(
@@ -43,7 +44,7 @@ def transcribe_mlx(
         logprob_threshold=settings.log_prob_threshold,
         no_speech_threshold=settings.no_speech_threshold,
         condition_on_previous_text=settings.condition_on_previous_text,
-        initial_prompt=settings.initial_prompt,
+        initial_prompt=prompt(settings),
         hallucination_silence_threshold=settings.hallucination_silence_threshold,
         word_timestamps=False,
         verbose=None,
@@ -115,7 +116,7 @@ def transcribe_faster_whisper(
         log_prob_threshold=settings.log_prob_threshold,
         no_speech_threshold=settings.no_speech_threshold,
         condition_on_previous_text=settings.condition_on_previous_text,
-        initial_prompt=settings.initial_prompt,
+        initial_prompt=prompt(settings),
         repetition_penalty=settings.repetition_penalty,
         no_repeat_ngram_size=settings.no_repeat_ngram_size,
         word_timestamps=False,

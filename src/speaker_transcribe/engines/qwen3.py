@@ -19,6 +19,7 @@ from speaker_transcribe.engines.common import (
 )
 from speaker_transcribe.hub import ensure_repo_downloaded
 from speaker_transcribe.transcript import TranscriptSegment, emit_segment, group_words
+from speaker_transcribe.vocabulary import prompt
 
 
 def transcribe(
@@ -80,7 +81,10 @@ def transcribe(
             if on_progress and chunks:
                 on_progress("Transcribing", min(i / len(chunks), 1.0), None)
             res = model.transcribe(
-                audio=str(chunk_path), language=language, return_time_stamps=True
+                audio=str(chunk_path),
+                language=language,
+                return_time_stamps=True,
+                **({"context": context} if (context := prompt(settings)) else {}),
             )
             if device == "mps":
                 # Without this the Apple GPU cache grows with every window.

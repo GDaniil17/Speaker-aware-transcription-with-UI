@@ -196,7 +196,7 @@ def asr_runs_on_cpu(settings: Settings) -> bool:
         from speaker_transcribe.runtime import parakeet_backend
 
         return parakeet_backend() == "onnx"
-    return settings.engine in ("cohere", "sensevoice")
+    return settings.engine in ("cohere", "sensevoice", "canary", "voxtral")
 
 
 def parallel_diarization_enabled(settings: Settings) -> bool:
@@ -322,6 +322,10 @@ def run_pipeline(
 
 
 def _finish(result, settings: Settings, progress) -> list[TranscriptSegment]:
+    if settings.dictionary:
+        from speaker_transcribe.vocabulary import apply
+
+        apply(result, settings.dictionary)
     if settings.start:
         for seg in result:
             seg.start += settings.start

@@ -10,7 +10,7 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
-from speaker_transcribe.catalog import ENGINES
+from speaker_transcribe.catalog import ENGINES, SPEECH_REPOS
 from speaker_transcribe.runtime import engine_available
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -54,6 +54,8 @@ def _sync_args(engine: str) -> list[str]:
 
 def engine_install_hint(engine: str) -> str:
     """The terminal command that installs `engine`'s optional dependencies."""
+    if engine in SPEECH_REPOS:
+        return "python -m speaker_transcribe.speech_env"
     if engine not in ENGINES or engine == "whisper":
         return ""
     return " ".join(["uv", *_sync_args(engine)])
@@ -61,13 +63,15 @@ def engine_install_hint(engine: str) -> str:
 
 def install_command(engine: str, project_root: Path = PROJECT_ROOT) -> list[str] | None:
     """Return a project-scoped install command, or None outside its uv venv."""
-    if engine not in ENGINES or engine == "whisper":
+    if engine not in SPEECH_REPOS and (engine not in ENGINES or engine == "whisper"):
         return None
     if Path(sys.prefix).resolve() != (project_root / ".venv").resolve():
         return None
     uv = shutil.which("uv")
     if not uv:
         return None
+    if engine in SPEECH_REPOS:
+        return [sys.executable, "-m", "speaker_transcribe.speech_env"]
     return [uv, *_sync_args(engine)]
 
 

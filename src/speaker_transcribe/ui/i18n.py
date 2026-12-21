@@ -29,6 +29,44 @@ RU: dict[str, str] = {
     "Peak RAM, Studio and workers": "Пик памяти Studio и рабочих процессов",
     "Preview speaker changes": "Проверить распределение реплик",
     "I checked the speaker assignments": "Я проверил распределение реплик",
+    "Dictionaries": "Словари",
+    "Active dictionary": "Активный словарь",
+    "Dictionary name": "Название словаря",
+    "Terms and rules": "Термины и замены",
+    "Save and activate": "Сохранить и включить",
+    "Export dictionary": "Скачать словарь",
+    "Remove this dictionary": "Удалить этот словарь",
+    "Invalid or duplicate rule": "Ошибка или повтор правила",
+    "Context prompt": "Контекст распознавания",
+    "Translate speech to": "Перевести речь на",
+    "Speaker identification model": "Модель определения говорящих",
+    "Automatic speaker count, up to 8. No pyannote token required.": (
+        "До 8 говорящих, количество определяется автоматически. Токен pyannote не нужен."
+    ),
+    "Realtime model in file mode. Timestamps follow audio windows.": (
+        "Режим обработки файлов. Время реплик соответствует границам фрагментов аудио."
+    ),
+    "Whisper and Qwen3-ASR use terms as context. All engines support replacements.": (
+        "Whisper (MLX и faster-whisper) и Qwen3-ASR используют термины как подсказки. "
+        "Замены работают на всех движках."
+    ),
+    "This engine only applies replacement rules after recognition.": (
+        "Для выбранной модели работают только замены после распознавания."
+    ),
+    "One name or term per line. Use old => new for literal replacements.": (
+        "Один термин или имя на строку. Формат замены «ошибка => правильный вариант»."
+    ),
+    "Plain text or comma-separated names, without instructions or JSON.": (
+        "Обычный текст или имена через запятую. Без инструкций и JSON."
+    ),
+    "Enter a unique name and at least one term.": (
+        "Укажите уникальное название и хотя бы один термин."
+    ),
+    "Selection changed. Select the text again.": "Текст изменился. Выделите его заново.",
+    "Estimated from the text. Listen and adjust the audio boundaries in seconds.": (
+        "Время оценено по тексту. Прослушайте отрывок и уточните границы в секундах."
+    ),
+    "Preview edited line": "Реплика после замены",
     "Versions": "Версии",
     "Review": "Проверить",
     "Repeated text": "Повтор текста",
@@ -325,8 +363,8 @@ RU: dict[str, str] = {
     "MLX uses the Apple Silicon GPU. faster-whisper uses CUDA or CPU.": (
         "MLX использует графику Apple Silicon; faster-whisper — CUDA или процессор."
     ),
-    "Automatically assign transcript lines to speakers using pyannote.": (
-        "Автоматически назначать говорящих репликам с помощью pyannote."
+    "Automatically assign transcript lines to speakers.": (
+        "Автоматически назначать говорящих репликам."
     ),
     "Speaker identification needs the full setup (start with --full).": (
         "Для определения говорящих нужна полная установка (запуск с --full)."

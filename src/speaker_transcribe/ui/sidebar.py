@@ -14,6 +14,7 @@ from speaker_transcribe.catalog import (
     ENGINES,
     GIGAAM_MODELS,
     GIGAAM_VERSIONS,
+    SPEECH_REPOS,
     WHISPER_LANGUAGES,
     WHISPER_MODELS,
     gigaam_languages,
@@ -53,7 +54,7 @@ from speaker_transcribe.runtime import (
     mlx_available,
     parakeet_backend,
 )
-from speaker_transcribe.ui import guide
+from speaker_transcribe.ui import dictionaries, guide
 from speaker_transcribe.ui.formatting import format_duration, format_size
 from speaker_transcribe.ui.i18n import locale_key, progress_text, tr
 
@@ -91,7 +92,12 @@ class Choices:
     @property
     def needs_token(self) -> bool:
         """Diarization is on but its model is neither cached nor downloadable."""
-        return self.diarize and not self.diar_cached and not self.hf_token
+        return (
+            self.diarize
+            and self.options.get("diarization_model", DIARIZATION_MODEL) == DIARIZATION_MODEL
+            and not self.diar_cached
+            and not self.hf_token
+        )
 
     def settings_for(self, input_path: str) -> Settings:
         return Settings(input_path=input_path, hf_token=self.hf_token or None, **self.options)
@@ -169,11 +175,12 @@ def _hardware_options(engine, model):
                 selected = "cpu"
             options.update(
                 device=selected
-                if engine in ("cohere", "qwen3-asr") or selected.startswith("cuda")
+                if engine in ("cohere", "qwen3-asr", "canary", "voxtral")
+                or selected.startswith("cuda")
                 else "cpu",
                 compute_type="float16" if selected.startswith("cuda") else "int8",
                 gigaam_device="mps" if selected == "mps" else "cpu",
-                diarization_device=selected if selected.startswith("cuda") else "cpu",
+                diarization_device=selected,
             )
         return options
 
@@ -231,7 +238,23 @@ def render_sidebar(basic_mode: bool) -> Choices:
                 help=tr("Keep original timestamps. GigaAM VAD downloads once."),
             )
         diarize, diar_cached, hf_token, speakers = _speakers(basic_mode)
+        if speakers.get("diarization_model") == SPEECH_REPOS["nemotron"]:
+            model_ready = model_ready and diar_cached
         options.update(speakers, diarize=diarize)
+        with st.container():
+            options["dictionary"] = dictionaries.render(engine)
+        if engine == "qwen3-asr":
+            with st.expander(tr("Context prompt")):
+                options["initial_prompt"] = (
+                    st.text_area(
+                        tr("Context prompt"),
+                        key="qwen_context",
+                        help=tr(
+                            "Plain text or comma-separated names, without instructions or JSON."
+                        ),
+                    ).strip()
+                    or None
+                )
         options.update(_audio_range())
         recovery, ladder_error = _advanced(engine, resolved_backend)
         options.update(recovery)
@@ -302,7 +325,7 @@ def _install_engine_prompt(engine: str) -> None:
         st.code(engine_install_hint(engine), language="bash")
         return
     if not st.button(
-        f"↓ {tr('Install engine')} · {ENGINES[engine].label}",
+        f"↓ {tr('Install engine')} · {ENGINES[engine].label if engine in ENGINES else 'Nemotron'}",
         key=f"install_engine_{engine}",
         use_container_width=True,
         help=f"{tr('Install from a terminal instead:')} {engine_install_hint(engine)}",
@@ -419,9 +442,28 @@ def _model_and_language(engine: str, basic_mode: bool) -> tuple[dict[str, object
         else:
             model = st.selectbox(tr("Model"), list(eng.models), key=f"model_{engine}")
         languages = gigaam_languages(model) if engine == "gigaam" else eng.languages
-        language = _language_picker(engine, languages, title_case=False)
+        if engine == "canary":
+            language = st.selectbox(
+                tr("Recording language"),
+                list(languages),
+                index=list(languages).index("en"),
+                format_func=lambda c: languages[c].title(),
+                key="canary_language",
+            )
+        else:
+            language = _language_picker(engine, languages, title_case=False)
+        if engine == "voxtral":
+            st.caption(tr("Realtime model in file mode. Timestamps follow audio windows."))
 
     options = {"engine": engine, "whisper_model": model, "language": language, "backend": backend}
+    if engine == "canary":
+        targets = list(languages) if language == "en" else ["en"]
+        options["translation_target"] = st.selectbox(
+            tr("Translate speech to"),
+            [None, *[c for c in targets if c != language]],
+            format_func=lambda c: languages[c].title() if c else tr("Off"),
+            key="target_" + language,
+        )
     return options, resolved_backend
 
 
@@ -498,7 +540,7 @@ def _model_download(engine: str, model: str, resolved_backend: str, engine_ok: b
         button_label = tr("Download model") + size_label
     if st.button(
         f"↓ {button_label}",
-        key="download_selected_model",
+        key="download_nemotron" if engine == "nemotron" else "download_selected_model",
         use_container_width=True,
         disabled=active_download is not None,
     ):
@@ -507,7 +549,7 @@ def _model_download(engine: str, model: str, resolved_backend: str, engine_ok: b
             st.rerun()
         except Exception as exc:
             st.error(f"{tr('Model download failed')}: {exc}")
-    if active_download is not None:
+    if active_download is not None and (engine != "nemotron" or downloading_this):
         _download_progress(active_download)
     return False
 
@@ -523,10 +565,28 @@ def _speakers(basic_mode: bool) -> tuple[bool, bool, str, dict[str, object]]:
         if "diarize" in st.session_state
         else (not basic_mode and (diar_cached or bool(hf_token.strip()))),
         disabled=basic_mode,
-        help=tr("Automatically assign transcript lines to speakers using pyannote."),
+        help=tr("Automatically assign transcript lines to speakers."),
         key="diarize",
         on_change=_manual,
     )
+    if diarize and not basic_mode:
+        method = st.selectbox(
+            tr("Speaker identification model"),
+            ["pyannote", "nemotron"],
+            format_func=lambda k: (
+                "pyannote · Community-1" if k == "pyannote" else "NVIDIA · Nemotron 3"
+            ),
+            key="speaker_method",
+        )
+        if method == "nemotron":
+            st.caption(tr("Automatic speaker count, up to 8. No pyannote token required."))
+            installed = engine_available("nemotron")
+            if not installed:
+                _install_engine_prompt("nemotron")
+            cached = installed and _model_download(
+                "nemotron", SPEECH_REPOS["nemotron"], "auto", installed
+            )
+            return True, cached, "", {"diarization_model": SPEECH_REPOS["nemotron"]}
     if basic_mode:
         st.caption(tr("Speaker identification needs the full setup (start with --full)."))
     elif diar_cached:
@@ -719,7 +779,12 @@ def _whisper_parameters(resolved_backend: str) -> dict[str, object]:
         options["condition_on_previous_text"] = st.checkbox(
             tr("Condition on previous text"), value=True, key="condition_previous"
         )
-        prompt = st.text_area(tr("Initial prompt"), height=80, key="initial_prompt").strip()
+        prompt = st.text_area(
+            tr("Initial prompt"),
+            height=80,
+            key="initial_prompt",
+            help=tr("Plain text or comma-separated names, without instructions or JSON."),
+        ).strip()
         options["initial_prompt"] = prompt or None
         options["chunk_length"] = int(
             st.slider(tr("Chunk length (s)"), 15, 30, 30, 15, key="whisper_chunk_length_v2")

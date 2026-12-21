@@ -23,7 +23,9 @@ def transcribe(
     on_progress: ProgressBarFn | None = None,
 ) -> Iterator[TranscriptSegment]:
     """Dispatch to the configured transcription engine."""
-    if settings.engine == "parakeet":
+    if settings.engine in ("canary", "voxtral"):
+        from speaker_transcribe.engines import speech as engine
+    elif settings.engine == "parakeet":
         from speaker_transcribe.engines import parakeet as engine
     elif settings.engine == "qwen3-asr":
         from speaker_transcribe.engines import qwen3 as engine

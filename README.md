@@ -23,7 +23,7 @@ JSON, DOCX or Markdown.
   captions; edit any line in place.
 - **Subtitles and data.** Export `.txt`, `.srt`, `.vtt`, `.json`, `.docx` or `.md`, with or without
   speaker names.
-- **Six engines.** Whisper (99 languages), NVIDIA Parakeet, Qwen3-ASR, Cohere
+- **Eight engines.** Whisper (99 languages), NVIDIA Parakeet, Canary 1B v2, Voxtral Mini 4B Realtime, Qwen3-ASR, Cohere
   Transcribe 2, SenseVoice and GigaAM (v4 for Russian and English, Multilingual-v2 for
   21 languages, v3 / v2 for Russian).
 - **Uses your hardware.** Apple Silicon GPU via MLX, NVIDIA GPUs via CUDA, or the CPU.
@@ -160,6 +160,8 @@ does too unless speaker identification is using it.
 
 ### Turning on speaker identification
 
+In full mode, turn on speaker identification and select [NVIDIA Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization) to detect up to eight speakers without a token. The instructions below apply to pyannote.
+
 The speaker model ([pyannote/speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1))
 is free, but Hugging Face asks you to accept its terms before the first download:
 
@@ -282,11 +284,35 @@ media endpoint. Larger recordings and other oversized formats use audio-only
 previews. An MP3 fallback is available when the browser cannot decode video.
 Keep static serving enabled for audio previews.
 
+### Reprocessing and dictionaries
+
+Select words within a line and click **Reprocess selection**. Times are estimated
+from character positions. Listen and adjust the boundaries in seconds. Preview
+the edited line before replacing it. The original is saved as a version.
+For multiple lines, select a range of complete lines up to three minutes.
+
+In **Settings → Dictionaries**, give the dictionary a name, enter one term or rule
+per line, then save and activate. For the CLI use UTF-8 TXT and `--dictionary terms.txt`.
+
+```text
+Anna Smith
+PostgreSQL
+post grass => PostgreSQL
+```
+
+**Whisper and Qwen3-ASR** receive terms and rule targets as comma-separated hints.
+Use plain text for a manual `--prompt`, e.g. `Anna Smith, PostgreSQL`, without
+instructions or JSON. Hints do not guarantee spelling. **All engines** apply
+case-insensitive whole-word or phrase replacements (`old => new`) once after ASR.
+GigaAM, Parakeet, Cohere, SenseVoice, Canary and Voxtral support replacements only.
+
 ## Engines and models
 
 | Engine | Model | Languages | Full mode (`--full`) |
 | --- | --- | --- | --- |
 | **Whisper** | `tiny` … `large-v3`, `large-v3-turbo`, `distil-*` | 99, multilingual | included |
+| [Canary 1B v2](https://huggingface.co/nvidia/canary-1b-v2) | `canary-1b-v2` | 25, select the language. Translation to or from English | Install engine |
+| [Voxtral Mini 4B Realtime](https://huggingface.co/mistralai/Voxtral-Mini-4B-Realtime-2602) | `Voxtral-Mini-4B-Realtime-2602` | 13, auto-detected. File mode | Install engine |
 | **Parakeet** (NVIDIA) | `parakeet-tdt-0.6b-v3` | 25 European, auto-detected | included |
 | **Qwen3-ASR** | `Qwen3-ASR-1.7B` + forced aligner | 30 | installed by default; replaced by Cohere if you install it |
 | **Cohere Transcribe 2** | `cohere-transcribe-2.0`, `cohere-transcribe-2.0-nano` | 14 including Japanese, auto-detection available | **Install engine** in the app; replaces Qwen3-ASR |
@@ -382,6 +408,18 @@ Notes:
 See [Mac file queue benchmarks](docs/mac-file-queue.md) for timings with one, two and four processes.
 
 ## Command line
+
+Canary, Voxtral and Nemotron share an isolated `.venv-speech` environment.
+Install it in full mode or via uv from the project root.
+Canary and Voxtral timestamps follow audio windows and are approximate.
+The last command measures one cold and three warm runs on your recording.
+
+```bash
+uv run --no-sync python -m speaker_transcribe.speech_env
+uv run --no-sync transcribe --input interview.wav --engine canary --language en --diarizer nemotron
+uv run --no-sync transcribe --input interview.wav --engine voxtral --no-diarize
+uv run --no-sync python scripts/benchmark_studio.py --audio interview.wav --engine canary --language en --nemotron
+```
 
 Available after `./run.sh --full` (or `uv sync`):
 

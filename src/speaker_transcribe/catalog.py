@@ -10,6 +10,12 @@ from dataclasses import dataclass
 
 DIARIZATION_MODEL = "pyannote/speaker-diarization-community-1"
 
+SPEECH_REPOS = {
+    "nemotron": "nvidia/Nemotron-3-Diarization",
+    "canary": "nvidia/canary-1b-v2",
+    "voxtral": "mistralai/Voxtral-Mini-4B-Realtime-2602",
+}
+
 DEFAULT_WHISPER_MODEL = "large-v3-turbo"
 
 WHISPER_MODELS: dict[str, str] = {
@@ -354,6 +360,11 @@ class Engine:
     install_extra: str  # pip extra to install, "" for Whisper (always available)
 
 
+VOXTRAL_LANGUAGES = {
+    c: WHISPER_LANGUAGES[c]
+    for c in ["ar", "de", "en", "es", "fr", "hi", "it", "nl", "pt", "zh", "ja", "ko", "ru"]
+}
+
 ENGINES: dict[str, Engine] = {
     "whisper": Engine(
         key="whisper",
@@ -361,6 +372,22 @@ ENGINES: dict[str, Engine] = {
         description="OpenAI Whisper · multilingual, MLX or faster-whisper backends.",
         models=WHISPER_MODELS,
         languages=WHISPER_LANGUAGES,
+        install_extra="",
+    ),
+    "canary": Engine(
+        key="canary",
+        label="Canary 1B v2 (NVIDIA)",
+        description="25 languages. Explicit language. Translation to or from English.",
+        models={"canary-1b-v2": "NVIDIA Canary 1B v2"},
+        languages=PARAKEET_LANGUAGES,
+        install_extra="",
+    ),
+    "voxtral": Engine(
+        key="voxtral",
+        label="Voxtral Mini 4B Realtime (Mistral)",
+        description="13 languages, automatic language detection. Local file transcription.",
+        models={"Voxtral-Mini-4B-Realtime-2602": "Mistral Voxtral Mini 4B Realtime"},
+        languages=None,
         install_extra="",
     ),
     "parakeet": Engine(

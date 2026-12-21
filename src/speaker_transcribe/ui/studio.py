@@ -17,7 +17,12 @@ from uuid import uuid4
 import streamlit as st
 
 from speaker_transcribe.audio import prepare_audio
-from speaker_transcribe.catalog import ENGINES, gigaam_languages, is_english_only_model
+from speaker_transcribe.catalog import (
+    ENGINES,
+    VOXTRAL_LANGUAGES,
+    gigaam_languages,
+    is_english_only_model,
+)
 from speaker_transcribe.config import Settings
 from speaker_transcribe.model_downloads import model_is_cached
 from speaker_transcribe.pipeline import run_pipeline
@@ -36,10 +41,12 @@ def local_models(choices):
     models = {}
     seen = set()
     for engine, spec in ENGINES.items():
-        if not engine_available(engine):
+        if (engine == "canary" and not language) or not engine_available(engine):
             continue
         for model in spec.models:
             languages = gigaam_languages(model) if engine == "gigaam" else spec.languages
+            if engine == "voxtral":
+                languages = VOXTRAL_LANGUAGES
             if language and languages and language not in languages:
                 continue
             if (
@@ -68,12 +75,15 @@ def options_for(choices, engine, model):
             "max_speakers",
             "channels",
             "diarization_device",
+            "diarization_model",
+            "dictionary",
             "stall_timeout",
             "chunk_fallback",
         }
         options = {k: v for k, v in options.items() if k in common}
     if ENGINES[engine].languages is None:
         options["language"] = None
+    options.pop("translation_target", None)
     options.update(engine=engine, whisper_model=model)
     return options
 
@@ -98,12 +108,12 @@ def memory_sample():
                 for child in process.children(recursive=True):
                     try:
                         rss += child.memory_info().rss
-                    except psutil.Error:
+                    except (psutil.Error, OSError):
                         continue
                 stats["peak_rss"] = max(stats.get("peak_rss", 0), rss)
                 if done.wait(0.2):
                     break
-        except psutil.Error:
+        except (psutil.Error, OSError):
             return
 
     thread = Thread(target=sample, daemon=True)
@@ -149,7 +159,26 @@ def clipped_rows(item, first, last, result):
     return rows[:first] + new + rows[last + 1 :]
 
 
-def apply_clip(item, first, last, result, model):
+def patch_text(text, selection, result):
+    left, right, expected = selection
+    if not 0 <= left < right <= len(text) or text[left:right] != expected:
+        raise ValueError(tr("Selection changed. Select the text again."))
+    replacement = " ".join(r["text"].strip() for r in result if r["text"].strip())
+    if not replacement:
+        raise ValueError(tr("No speech detected in the selected fragment."))
+    # Preserve whitespace often included by double-click or drag selection.
+    return (
+        text[: left + len(expected) - len(expected.lstrip())]
+        + replacement
+        + text[right - (len(expected) - len(expected.rstrip())) :]
+    )
+
+
+def apply_clip(item, first, last, result, model, selection=None):
+    if selection:
+        seg = item.edited_segments()[first]
+        changed = patch_text(seg.text, selection, result)
+        result = [{"start": seg.start, "end": seg.end, "text": changed}]
     rows = clipped_rows(item, first, last, result)
     draft = dict(item.draft, rows=rows, changes={}, rev=uuid4().hex)
     settings = dict(item.settings, last_patch={"model": model, "first": first, "last": last})
@@ -227,9 +256,11 @@ def versions(item):
         refresh(item)
 
 
-def compare(item, choices, line=None):
+def compare(item, choices, request=None):
     rows = item.edited_segments()
-    key = f"{item.uid}_{item.generation}_{line}"
+    line = request["line"] if request else None
+    selection = request.get("selection") if request else None
+    key = f"{item.uid}_{item.generation}_{line}_{selection[:2] if selection else ''}"
     st.caption(tr("Choose lines up to 3 minutes. Models run one at a time without diarization."))
     path = item.folder / "comparison.json"
     previous = json.loads(path.read_text(encoding="utf8")) if path.exists() else {}
@@ -257,11 +288,43 @@ def compare(item, choices, line=None):
     )
     selected = rows[first : last + 1]
     start, end = selected[0].start, max(r.end for r in selected)
+    if selection and first == last == line:
+        left_pos, right_pos, expected = selection
+        text = selected[0].text
+        if not 0 <= left_pos < right_pos <= len(text) or text[left_pos:right_pos] != expected:
+            st.warning(tr("Selection changed. Select the text again."))
+            return
+        st.caption(
+            tr("Estimated from the text. Listen and adjust the audio boundaries in seconds.")
+        )
+        scale = (end - start) / len(text)
+        a, b = st.columns(2)
+        low, high = float(start), float(end)
+        start = a.number_input(
+            tr("Start (s)"),
+            low,
+            high,
+            float(low + left_pos * scale),
+            step=0.1,
+            format="%.2f",
+            key="start_" + key,
+        )
+        end = b.number_input(
+            tr("End (s)"),
+            low,
+            high,
+            min(high, float(low + right_pos * scale)),
+            step=0.1,
+            format="%.2f",
+            key="end_" + key,
+        )
+    else:
+        selection = None
     duration = end - start
     if not 0 < duration <= 180:
         st.warning(tr("Choose a shorter range or split the line in the editor."))
         return
-    original = " ".join(r.text for r in selected)
+    original = selection[2] if selection else " ".join(r.text for r in selected)
     st.caption(f"{format_duration(start)} – {format_duration(end)} · {item.model}")
     with st.container(height=105):
         st.text(original)
@@ -278,10 +341,11 @@ def compare(item, choices, line=None):
         st.info(tr("Download a compatible model in Settings."))
         return
     defaults = [m for m in previous.get("results", {}) if reuse and m in models]
+    suggested = [m for m, e in models.items() if e != "voxtral" or m == current]
     picks = st.multiselect(
         tr("Downloaded models"),
         list(models),
-        default=defaults or list(models)[: 1 if line is not None else 2],
+        default=defaults or suggested[: 1 if line is not None else 2],
         max_selections=3,
         key="models" + key,
     )
@@ -292,6 +356,7 @@ def compare(item, choices, line=None):
         start,
         end,
         hashlib.sha256(original.encode()).hexdigest(),
+        selection[:2] if selection else None,
     ]
     st.caption(tr("Time includes model loading. Repeating a run may be faster."))
     if st.button(tr("Run selection"), type="primary", disabled=not picks):
@@ -331,6 +396,9 @@ def compare(item, choices, line=None):
             continue
         text = " ".join(r["text"] for r in result["rows"])
         st.text(text)
+        if selection:
+            with st.expander(tr("Preview edited line"), expanded=True):
+                st.text(patch_text(selected[0].text, selection, result["rows"]))
         if reference.strip():
             score = word_error_rate(reference, text)
             st.caption("WER · " + (f"{score:.1%}" if score is not None else "—"))
@@ -356,7 +424,7 @@ def compare(item, choices, line=None):
             )
         with st.container(horizontal=True):
             if st.button(tr("Replace selection"), key="apply" + model, disabled=not confirmed):
-                apply_clip(item, first, last, result["rows"], model)
+                apply_clip(item, first, last, result["rows"], model, selection)
                 refresh(item)
             if st.button(
                 tr("Run on whole recording"),
@@ -374,7 +442,7 @@ def compare(item, choices, line=None):
                 st.rerun()
 
 
-def open_tools(item, choices, mode, line=None):
+def open_tools(item, choices, mode, request=None):
     @st.dialog(tr(mode), width="large")
     def dialog():
         st.caption(tr("The current transcript is saved as a version before replacement."))
@@ -382,7 +450,7 @@ def open_tools(item, choices, mode, line=None):
             if mode == "Versions":
                 versions(item)
             else:
-                compare(item, choices, line)
+                compare(item, choices, request)
         except (OSError, ValueError, KeyError) as exc:
             st.error(str(exc))
 
