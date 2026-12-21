@@ -1,4 +1,8 @@
+const waveTools = document.createDocumentFragment();
 if (player && FILE.peaks?.length) {
+  const editTimes = check(waveTools, LABELS.editTimes);
+  editTimes.checked = false;
+  editTimes.autocomplete = 'off';
   const canvas = document.createElement('canvas');
   canvas.id = 'wave';
   // Draw at 2x CSS resolution on both axes, including after history is pinned.
@@ -9,6 +13,7 @@ if (player && FILE.peaks?.length) {
   document.getElementById('stage').after(canvas);
   const ctx = canvas.getContext('2d');
   const peaks = FILE.peaks;
+  let drag=null, ignoreClick=false;
   let bars, start = 0, span = 0, zoom = 1;
   const controls = document.createElement('div');
   controls.id = 'zoom';
@@ -83,12 +88,78 @@ if (player && FILE.peaks?.length) {
       ctx.fillStyle=i/bars.length<pos?'#4265ea':'#8197c9';
       ctx.fillRect(i*step,64-h/2,step*0.68,h);
     });
+    const seg=SEGS[selected];
+    if(editTimes.checked && seg && rows[selected] && !rows[selected].hidden){
+      const x=(seg.start-start)*canvas.width/span;
+      const y=(seg.end-start)*canvas.width/span;
+      ctx.fillStyle='#6489ef33';
+      ctx.fillRect(x,0,y-x,130);
+      ctx.fillStyle='#e7ae40';
+      for(const edge of [x,y]){
+        ctx.fillRect(edge-2,0,4,132);
+        ctx.fillRect(edge-8,43,16,42);
+      }
+    }
     ctx.fillStyle='#ef5252';
     ctx.fillRect(pos*canvas.width,0,3,140);
     canvas.setAttribute('aria-valuenow',player.currentTime);
   }
-  canvas.onclick=e=>{if(Number.isFinite(player.duration))seek(timeAt(e))};
-  canvas.onmousemove=e=>{if(Number.isFinite(player.duration))canvas.title=fmt(timeAt(e))};
+  function handle(e){
+    const s=SEGS[selected];
+    if(!editTimes.checked || !span || !s || rows[selected]?.hidden)return null;
+    const t=timeAt(e);
+    const diff=Math.min(Math.abs(t-s.start),Math.abs(t-s.end));
+    if(diff*canvas.clientWidth/span>9)return null;
+    if((s.end-s.start)*canvas.clientWidth/span<18)return t<(s.start+s.end)/2?'start':'end';
+    return Math.abs(t-s.start)<Math.abs(t-s.end)?'start':'end';
+  }
+  canvas.onpointerdown=e=>{
+    ignoreClick=false;
+    const edge=handle(e);
+    if(!edge||e.button!==0)return;
+    const seg=SEGS[selected];
+    player.pause();
+    canvas.setPointerCapture(e.pointerId);
+    drag={edge,seg,before:seg[edge]};
+  };
+  canvas.onpointermove=e=>{
+    if(!span)return;
+    canvas.style.cursor=drag||handle(e)?'ew-resize':'pointer';
+    canvas.title=handle(e)?LABELS.adjust:fmt(timeAt(e));
+    if(!drag)return;
+    const {edge,seg}=drag;
+    const lo=edge==='start'?(SEGS[selected-1]?.start??0):seg.start+0.05;
+    const hi=edge==='start'?Math.min(seg.end-0.05,SEGS[selected+1]?.start??Infinity):player.duration;
+    if(hi<lo)return;
+    seg[edge]=Math.max(lo,Math.min(hi,Math.round(timeAt(e)*1000)/1000));
+    readout.textContent=fmt(seg.start)+' – '+fmt(seg.end);
+    controls.hidden=false;
+    draw();
+  };
+  canvas.onpointercancel=()=>{
+    if(drag)drag.seg[drag.edge]=drag.before;
+    drag=null;
+    rebuild();
+  };
+  editTimes.onchange=()=>{
+    if(drag)canvas.onpointercancel();
+    canvas.style.cursor='pointer';
+    canvas.title=editTimes.checked?LABELS.adjust:LABELS.jumpTo;
+    draw();
+  };
+  canvas.onpointerup=()=>{
+    if(!drag)return;
+    const {edge,seg,before}=drag;
+    drag=null;
+    if(seg[edge]!==before){
+      ignoreClick=true;
+      delete seg.words;
+      commit(selected);
+      rebuild();
+    }
+  };
+  canvas.onclick=e=>{if(!ignoreClick&&Number.isFinite(player.duration))seek(timeAt(e))};
+  document.addEventListener('linechange',()=>{if(editTimes.checked)draw();});
   canvas.onkeydown=e=>{
     if(['ArrowLeft','ArrowRight'].includes(e.key)){
       e.preventDefault();

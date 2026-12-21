@@ -12,7 +12,7 @@ Whisper (or another local speech-recognition engine) writes the text, and
 check the result next to the video, fix names or lines, and download TXT, SRT, VTT,
 JSON, DOCX or Markdown.
 
-![Studio with pinned history, one-click transcript download, waveform and speaker labels](docs/screenshots/transcript-editor.png)
+![Studio with pinned history, playback controls, a bookmarked quote and a comment](docs/screenshots/transcript-editor.png)
 
 ## Features
 
@@ -177,7 +177,7 @@ You only need the token once. After the first run the model is cached in
 
 ## Using the app
 
-<img src="docs/screenshots/settings-sidebar.png" alt="Settings sidebar with engine, model, language, speaker options and the model guide" width="260" align="right">
+<img src="docs/screenshots/settings-sidebar.png" alt="Settings with model selection, speaker identification and dictionaries" width="260" align="right">
 
 1. **Pick an engine and a model** in the sidebar. Whisper `large-v3-turbo` is a good
    default. Click **Download model** the first time: the button shows how much will be
@@ -265,8 +265,27 @@ to *Settings* changes the interface language only, not the recording language.
 
 Search within a recording, then replace one match or all matches. Place the caret
 inside a line to split it. Split times are estimated from the caret position.
-Merging retains the first speaker. Undo and redo apply to the current editor
-and reset when switching recordings. Sort by date, name or duration. Use the
+Merging retains the first speaker. Undo and redo survive recording switches in the
+same tab while browser session storage is available. Use versions for long-term history.
+
+- **Click a word** to seek. Playback highlights the current word. For Whisper,
+  enable **Advanced Whisper parameters → Word timestamps** before transcription.
+  This slower option is off by default. Edited lines and recordings without
+  word timestamps use estimates based on text position.
+- Enable **Editor tools → Edit timecodes**, select a line and drag the gold
+  handles on the waveform. The handles are hidden by default. Zoom in with **+** for finer control.
+- **Editor tools** includes speaker and bookmark filters, continuous text and
+  speaker merging. Merging reassigns all lines from the left speaker to the right.
+  Search and replace follow filters. Downloads include the complete transcript.
+- Click **☆** to bookmark a line or select a line and click **Comment**.
+  Notes and bookmarks stay in the local draft and are excluded from exports.
+- Choose **0.5–3×** playback and optional pause after each line below the player.
+  Use **⛶** for full screen.
+- Outside input fields in the editor, press **Space** to play or pause, **← / →**
+  to seek five seconds, **↑ / ↓** to select lines, **B** to bookmark and **F**
+  for full screen. **Ctrl/⌘ + F** opens search.
+
+Sort by date, name or duration. Use the
 ••• menu to rename a recording. Click **×** beside any recording and confirm
 to delete its local copy, transcript, edits, waveform cache and playback previews.
 The imported original and shared models stay in place. Older items may lack duration data.
@@ -286,8 +305,8 @@ Keep static serving enabled for audio previews.
 
 ### Reprocessing and dictionaries
 
-Select words within a line and click **Reprocess selection**. Times are estimated
-from character positions. Listen and adjust the boundaries in seconds. Preview
+Select words within a line and click **Reprocess selection**. Times use model timestamps
+when available and character positions otherwise. Listen and adjust the boundaries in seconds. Preview
 the edited line before replacing it. The original is saved as a version.
 For multiple lines, select a range of complete lines up to three minutes.
 

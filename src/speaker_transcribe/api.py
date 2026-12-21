@@ -38,7 +38,7 @@ import time
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import asynccontextmanager
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -114,7 +114,9 @@ def _run(kwargs: dict) -> tuple[list[dict], float]:
 
     started = time.monotonic()
     segments = run_pipeline(Settings(**kwargs))
-    return [asdict(s) for s in segments], time.monotonic() - started
+    return [
+        {k: v for k, v in vars(s).items() if k != "words"} for s in segments
+    ], time.monotonic() - started
 
 
 def _warm_up(kwargs: dict) -> str:

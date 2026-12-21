@@ -174,7 +174,7 @@ class Recording:
     def current_rows(self):
         if "rows" in self.draft:
             return [
-                TranscriptSegment(r["start"], r["end"], r["spk"], r["text"])
+                TranscriptSegment(r["start"], r["end"], r["spk"], r["text"], r.get("words"))
                 for r in self.draft["rows"]
             ]
         return self.segments or []
@@ -185,8 +185,14 @@ class Recording:
         for i, seg in enumerate(self.current_rows()):
             change = self.draft.get("changes", {}).get(str(i), {})
             speaker = change.get("spk", seg.speaker)
+            text = change.get("text", seg.text)
             rows.append(
-                replace(seg, speaker=names.get(speaker, speaker), text=change.get("text", seg.text))
+                replace(
+                    seg,
+                    speaker=names.get(speaker, speaker),
+                    text=text,
+                    words=seg.words if text == seg.text else None,
+                )
             )
         return rows
 

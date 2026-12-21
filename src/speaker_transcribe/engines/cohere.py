@@ -20,7 +20,7 @@ from speaker_transcribe.engines.common import (
 from speaker_transcribe.hub import ensure_repo_downloaded, local_repo_snapshot
 from speaker_transcribe.model_downloads import model_repos
 from speaker_transcribe.runtime import engine_available
-from speaker_transcribe.transcript import TranscriptSegment, emit_segment, group_words
+from speaker_transcribe.transcript import TranscriptSegment, emit_segment, timed_groups
 
 # Longest repeated unit, in timed fragments, that the loop guard looks for.
 MAX_UNIT_FRAGMENTS = 12
@@ -112,8 +112,8 @@ def _window_segments(
         if seg:
             yield seg
         return
-    for left, right, text in group_words(words, join="".join):
-        seg = emit_segment(left, right, text, diar, sp_map)
+    for left, right, text, timings in timed_groups(words, join="".join):
+        seg = emit_segment(left, right, text, diar, sp_map, timings)
         if seg:
             yield seg
 

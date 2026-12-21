@@ -18,7 +18,7 @@ from speaker_transcribe.engines.common import (
     module_available,
 )
 from speaker_transcribe.hub import ensure_repo_downloaded
-from speaker_transcribe.transcript import TranscriptSegment, emit_segment, group_words
+from speaker_transcribe.transcript import TranscriptSegment, emit_segment, timed_groups
 from speaker_transcribe.vocabulary import prompt
 
 
@@ -100,8 +100,8 @@ def transcribe(
                     )
                 )
 
-    for start, end, text in group_words(words):
-        seg = emit_segment(start, end, text, diar, sp_map)
+    for start, end, text, timings in timed_groups(words):
+        seg = emit_segment(start, end, text, diar, sp_map, timings)
         if seg:
             yield seg
 

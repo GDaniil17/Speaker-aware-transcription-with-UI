@@ -91,10 +91,14 @@ nameInput.placeholder = FILE.name;
 nameInput.value = saved.name ?? FILE.name;
 include.checked = saved.include ?? true;
 if (saved.speakers) SPEAKERS.splice(0, SPEAKERS.length, ...saved.speakers);
-for (const [i, values] of Object.entries(changes)) Object.assign(SEGS[i], values);
+for (const [i, values] of Object.entries(changes)) {
+  if (values.text !== SEGS[i].text) delete SEGS[i].words;
+  Object.assign(SEGS[i], values);
+}
 function saveDraft(record=true, action=null) {
   if(record) remember();
   revision = Date.now() + '-' + Math.random();
+  queueHistory();
   statusNote.textContent = LABELS.saving;
   parent.postMessage({type:'edit',value:{action,rev:revision, name:nameInput.value,
     include:include.checked, speakers:SPEAKERS, changes:structured?{}:changes, ...(structured?{rows:SEGS}:{})}}, '*');
@@ -150,7 +154,7 @@ function seek(t) {
 }
 
 function newSpeaker(name) {
-  spkSeq += 1;
+  do { spkSeq++; } while (SPEAKERS.some(s => s.key === 'spk_' + spkSeq));
   const sp = {
     key: 'spk_' + spkSeq, name: name,
     color: PALETTE[SPEAKERS.length % PALETTE.length],
@@ -224,14 +228,14 @@ function makeSelect(seg, index) {
       const name = prompt(LABELS.newSpeakerPrompt);
       if (name) {
         seg.spk = newSpeaker(name).key;
-        changes[index] = {text: seg.text, spk: seg.spk};
+        changes[index] = {...changes[index], text: seg.text, spk: seg.spk};
         saveDraft();
       }
       render();
       return;
     }
     seg.spk = sel.value;
-    changes[index] = {text: seg.text, spk: seg.spk};
+    changes[index] = {...changes[index], text: seg.text, spk: seg.spk};
     saveDraft();
     sel.style.background = getSpk(seg.spk).color;
     renderTranscript();
@@ -249,7 +253,7 @@ function renderTranscript() {
     ts.className = 'ts';
     ts.textContent = fmt(seg.start);
     ts.title = LABELS.jumpTo + ' ' + fmt(seg.start);
-    ts.addEventListener('click', () => seek(seg.start));
+    ts.addEventListener('click', () => { selectRow(index); seek(seg.start); });
     const tx = document.createElement('span');
     tx.className = 'tx';
     tx.textContent = seg.text;
@@ -266,11 +270,14 @@ function renderTranscript() {
     }
     tx.onkeyup=tx.onmouseup=tx.onfocus=locate;
     tx.addEventListener('input', () => {
+      delete seg.words;
+      if(player)tx.title=LABELS.jump+' · '+LABELS.approx;
       seg.text = tx.innerText || '';
       locate();mark();
-      changes[index] = {text: seg.text, spk: seg.spk};
+      changes[index] = {...changes[index], text: seg.text, spk: seg.spk};
       saveDraft();
     });
+    bindLine(row, tx, seg, index);
     row.appendChild(ts);
     row.appendChild(makeSelect(seg, index));
     row.appendChild(tx);
@@ -278,7 +285,8 @@ function renderTranscript() {
     rows.push(row);
   });
   activeIdx = -1;
-  selectRow(Math.min(selected,rows.length-1));mark();
+  if(rows.length)selectRow(Math.min(selected,rows.length-1));
+  refreshFilters();
 }
 
 function render() { renderSpeakerBar(); renderTranscript(); }
@@ -298,12 +306,13 @@ function sync(scroll) {
     activeIdx = idx;
     if (rows[idx]) {
       rows[idx].classList.add('active');
-      if (scroll) rows[idx].scrollIntoView({ block: 'nearest' });
+      if (scroll && !rows[idx].hidden) rows[idx].scrollIntoView({ block: 'nearest' });
     }
   }
-  if (caption && !player.dataset.fellBack) {
-    const seg = SEGS[idx];
-    caption.innerHTML = seg ? '<span>' + seg.text.replace(/</g, '&lt;') + '</span>' : '';
+  paintWord(idx);
+  if (caption && !player.dataset.fellBack && caption.textContent!==(SEGS[idx]?.text||'')) {
+    caption.replaceChildren();
+    if(SEGS[idx])element('span',caption,SEGS[idx].text);
   }
 }
 if (player) {

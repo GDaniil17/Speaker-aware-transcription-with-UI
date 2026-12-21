@@ -59,6 +59,7 @@ class Settings:
     condition_on_previous_text: bool = True
     dictionary: str = ""
     initial_prompt: str | None = None
+    word_timestamps: bool = False
     compression_ratio_threshold: float | None = 2.4
     log_prob_threshold: float | None = -1.0
     no_speech_threshold: float | None = 0.6

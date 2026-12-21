@@ -39,6 +39,30 @@ def _asset(name: str) -> str:
 def _labels() -> dict[str, str]:
     """Interface text used inside the component, in the current language."""
     return {
+        "options": tr("Editor tools"),
+        "speed": tr("Playback speed"),
+        "stop": tr("Pause after each line"),
+        "everyone": tr("All speakers"),
+        "starred": tr("Bookmarks only"),
+        "bookmark": tr("Bookmark"),
+        "note": tr("Comment"),
+        "combine": tr("Merge speakers"),
+        "into": tr("Keep speaker"),
+        "fromSpeaker": tr("Reassign all lines from"),
+        "flow": tr("Continuous text"),
+        "full": tr("Full screen"),
+        "leave": tr("Exit full screen"),
+        "keys": tr("Keyboard shortcuts"),
+        "skip": tr("Back / forward 5 s"),
+        "play": tr("Play / pause"),
+        "editTimes": tr("Edit timecodes"),
+        "adjust": tr("Adjust line on waveform"),
+        "approx": tr("Approximate word timing"),
+        "exact": tr("Model word timing"),
+        "noMatch": tr("No matching lines"),
+        "next": tr("Previous / next line"),
+        "jump": tr("Click a word to seek"),
+        "noFull": tr("Full screen unavailable."),
         "download": tr("Download transcript"),
         "retryLine": tr("Reprocess selection"),
         "review": tr("Review"),
@@ -97,6 +121,7 @@ def player_html(
             "end": round(seg.end, 3),
             "spk": seg.speaker,
             "text": seg.text,
+            **({"words": seg.words} if seg.words else {}),
         }
         for seg in segments
     ]
@@ -162,6 +187,7 @@ def player_html(
         + _asset("player.js")
         + _asset("editor.js")
         + _asset("wave.js")
+        + _asset("workspace.js")
         + "</script></body></html>"
     )
 

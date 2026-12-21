@@ -117,3 +117,27 @@ def test_error_rate_requires_reference():
     assert studio.word_error_rate("", "hello") is None
     assert studio.word_error_rate("Привет, мир!", "привет мир") == 0
     assert studio.word_error_rate("one two", "one three") == 0.5
+
+
+def test_annotations_survive_retry_and_reload(recording):
+    item = recording
+    item.draft["changes"]["1"].update(note="Check name", star=True)
+    item.draft["changes"]["0"].update(note="Keep me")
+    studio.apply_clip(
+        item,
+        1,
+        1,
+        [{"start": 1.0, "end": 2.0, "text": "Changed", "words": [[1.2, 1.8, "Changed"]]}],
+        "demo",
+    )
+    rows = item.draft["rows"]
+    assert rows[0]["note"] == "Keep me"
+    assert rows[1]["star"] and rows[1]["note"] == "Check name"
+    assert item.edited_segments()[1].words == [[1.2, 1.8, "Changed"]]
+
+
+def test_timing_for_repeated_words():
+    row = TranscriptSegment(1, 4, "Anna", "Один, один!", [(1, 1.8, "Один"), (3, 3.8, " один")])
+    assert studio.word_bounds(row, 6, 11) == (3, 3.8)
+    assert studio.word_bounds(row, 0, 9) == (1, 3.8)
+    assert studio.word_bounds(replace(row, text="Другой текст"), 1, 6) is None

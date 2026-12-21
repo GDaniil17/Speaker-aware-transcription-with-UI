@@ -40,4 +40,7 @@ def apply(rows, text):
     _, pattern, rules = parse(text)
     if pattern:
         for row in rows:
-            row.text = pattern.sub(lambda m: rules.get(m[0].lower(), m[0]), row.text)
+            replaced = pattern.sub(lambda m: rules.get(m[0].lower(), m[0]), row.text)
+            if replaced != row.text:
+                row.text = replaced
+                row.words = None

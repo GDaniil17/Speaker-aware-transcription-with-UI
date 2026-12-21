@@ -144,6 +144,10 @@ def clipped_rows(item, first, last, result):
     for i, seg in enumerate(item.current_rows()):
         row = {"start": seg.start, "end": seg.end, "spk": seg.speaker, "text": seg.text}
         row.update(item.draft.get("changes", {}).get(str(i), {}))
+        if "rows" in item.draft:
+            row = {**item.draft["rows"][i], **row}
+        elif seg.words and row["text"] == seg.text:
+            row["words"] = seg.words
         rows.append(row)
     old = rows[first : last + 1]
     start, end = old[0]["start"], max(r["end"] for r in old)
@@ -153,10 +157,39 @@ def clipped_rows(item, first, last, result):
         if b <= a or not seg["text"].strip():
             continue
         closest = max(old, key=lambda r: min(r["end"], b) - max(r["start"], a))
-        new.append({"start": a, "end": b, "spk": closest["spk"], "text": seg["text"]})
+        row = {"start": a, "end": b, "spk": closest["spk"], "text": seg["text"]}
+        if seg.get("words"):
+            row["words"] = seg["words"]
+        new.append(row)
     if not new:
         raise ValueError(tr("No speech detected in the selected fragment."))
+    notes = [r["note"] for r in old if r.get("note")]
+    if notes:
+        new[0]["note"] = "\n".join(notes)
+    if any(r.get("star") for r in old):
+        new[0]["star"] = True
     return rows[:first] + new + rows[last + 1 :]
+
+
+def word_bounds(segment, left, right):
+    """Match the selected span in order, even when a word occurs twice."""
+    cursor = 0
+    hits = []
+    for start, end, raw in segment.words or ():
+        word = raw.strip()
+        if not word:
+            continue
+        at = segment.text.find(word, cursor)
+        if at < 0:
+            return None
+        cursor = at + len(word)
+        if at < right and cursor > left:
+            hits.append((start, end))
+    if hits:
+        a, b = max(segment.start, hits[0][0]), min(segment.end, hits[-1][1])
+        if a < b:
+            return a, b
+    return None
 
 
 def patch_text(text, selection, result):
@@ -294,17 +327,22 @@ def compare(item, choices, request=None):
         if not 0 <= left_pos < right_pos <= len(text) or text[left_pos:right_pos] != expected:
             st.warning(tr("Selection changed. Select the text again."))
             return
-        st.caption(
-            tr("Estimated from the text. Listen and adjust the audio boundaries in seconds.")
-        )
-        scale = (end - start) / len(text)
+        times = word_bounds(selected[0], left_pos, right_pos)
+        if times:
+            st.caption(tr("Model word timing"))
+        else:
+            st.caption(
+                tr("Estimated from the text. Listen and adjust the audio boundaries in seconds.")
+            )
+            scale = (end - start) / len(text)
+            times = (start + left_pos * scale, start + right_pos * scale)
         a, b = st.columns(2)
         low, high = float(start), float(end)
         start = a.number_input(
             tr("Start (s)"),
             low,
             high,
-            float(low + left_pos * scale),
+            float(times[0]),
             step=0.1,
             format="%.2f",
             key="start_" + key,
@@ -313,7 +351,7 @@ def compare(item, choices, request=None):
             tr("End (s)"),
             low,
             high,
-            min(high, float(low + right_pos * scale)),
+            min(high, float(times[1])),
             step=0.1,
             format="%.2f",
             key="end_" + key,

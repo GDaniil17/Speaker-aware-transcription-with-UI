@@ -62,12 +62,14 @@ function selectRow(index,offset=0){
   split.disabled=offset<=0 || offset>=SEGS[index].text.length;
   merge.disabled=index>=SEGS.length-1;
   hint.textContent=LABELS.hint;
+  selectionChanged();
 }
 function mark() {
   matches=[];
   if(query.value){
     const regex=new RegExp(query.value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'giu');
     SEGS.forEach((s,i)=>{
+      if(rows[i]?.hidden) return;
       for(const m of s.text.matchAll(regex)) matches.push({i,at:m.index,len:m[0].length});
     });
   }
@@ -101,6 +103,7 @@ query.onkeydown=e=>{if(e.key==='Enter')navigate(e.shiftKey?-1:1)};
 function substitute(every){
   for(const {i,at,len} of (every?matches.slice().reverse():[matches[cursor]])){
     const s=SEGS[i];
+    delete s.words;
     s.text=s.text.slice(0,at)+replacement.value+s.text.slice(at+len);
   }
   commit(selected);
@@ -110,18 +113,23 @@ function splitLine(){
   const s=SEGS[selected], left=s.text.slice(0,caret).trimEnd(), right=s.text.slice(caret).trimStart();
   const t=Math.round((s.start+(s.end-s.start)*caret/s.text.length)*1000)/1000;
   if(!left || !right || t<=s.start || t>=s.end) return;
-  SEGS.splice(selected,1,{...s,end:t,text:left},{...s,start:t,text:right});
+  delete s.words;
+  SEGS.splice(selected,1,{...s,end:t,text:left},{spk:s.spk,end:s.end,start:t,text:right});
   commit(selected+1);
 }
 function mergeLine(){
   const a=SEGS[selected], b=SEGS[selected+1];
   if(a.spk!==b.spk && !confirm(LABELS.confirm))return;
+  delete a.words;
+  if (b.star) a.star = true;
+  if (b.note) a.note = [a.note,b.note].filter(Boolean).join('\n');
   SEGS.splice(selected,2,{...a,end:Math.max(a.end,b.end),text:a.text.trimEnd()+' '+b.text.trimStart()});
   commit(selected);
 }
 function commit(index){
   structured=true;
   renderTranscript();
+  if(rows[index].hidden)return saveDraft();
   selectRow(index);
   rows[index].scrollIntoView({block:'nearest'});
   saveDraft();
@@ -133,6 +141,56 @@ function snapshot(){
 const original=initialRows;
 const historyStack=[snapshot()];
 let step=0;
+// Only restore history for the same recording and exact saved draft.
+const historyKey='studio.undo.'+FILE.id;
+let historyTimer;
+// Store just the difference from the adjacent snapshot. A single edited
+// character should not make a long recording lose its entire undo stack.
+function deltaBetween(a,b){
+  const limit=Math.min(a.length,b.length);
+  let i=0,tail=0;
+  while(i<limit && a[i]===b[i])i++;
+  while(tail<limit-i && a[a.length-tail-1]===b[b.length-tail-1])tail++;
+  return [i,a.length-tail,b.slice(i,b.length-tail)];
+}
+function chain(direction,budget){
+  const deltas=[];
+  for(let i=step;historyStack[i+direction];i+=direction){
+    const patch=deltaBetween(historyStack[i],historyStack[i+direction]);
+    budget-=patch[2].length;
+    if(budget<0)break;
+    deltas.push(patch);
+  }
+  return deltas;
+}
+function storeHistory(){
+  if(!FILE.id || !revision) return;
+  try {
+    const back=chain(-1,350000),forward=chain(1,150000);
+    sessionStorage.setItem(historyKey,JSON.stringify({revision,back,forward}));
+  } catch { /* Storage may be disabled or full. In-memory undo still works. */ }
+}
+function queueHistory(){
+  clearTimeout(historyTimer);
+  historyTimer=setTimeout(storeHistory,400);
+}
+window.addEventListener('pagehide',storeHistory);
+function unpack(patches){
+  let base=historyStack[0];
+  return patches.map(([start,end,insert])=>{
+    base=base.slice(0,start)+insert+base.slice(end);
+    JSON.parse(base);
+    return base;
+  });
+}
+try {
+  const prior=JSON.parse(sessionStorage.getItem(historyKey));
+  if (revision && prior?.revision===revision){
+    const back=unpack(prior.back),forward=unpack(prior.forward);
+    historyStack.splice(0,1,...back.reverse(),historyStack[0],...forward);
+    step=back.length;
+  }
+} catch { /* Ignore stale sessions. */ }
 function historyButtons(){
   undo.disabled=!step;
   redo.disabled=step===historyStack.length-1;
@@ -156,6 +214,7 @@ function restore(delta){
   structured=!!state.rows;
   SEGS.length=0;
   (state.rows||original).forEach((s,i)=>SEGS.push({...s,...changes[i]}));
+  SEGS.forEach((s,i)=>{if(changes[i] && changes[i].text!==original[i]?.text)delete s.words;});
   SPEAKERS.splice(0,SPEAKERS.length,...state.speakers);
   nameInput.value=state.name;
   include.checked=state.include;
@@ -164,13 +223,12 @@ function restore(delta){
   saveDraft(false);
 }
 document.addEventListener('keydown',e=>{
-  if(!(e.ctrlKey||e.metaKey)||[query,replacement].includes(e.target))return;
+  if(e.defaultPrevented||!(e.ctrlKey||e.metaKey)||[query,replacement].includes(e.target)||e.target.matches('textarea'))return;
   if(e.code==='KeyZ'||e.code==='KeyY'){
     e.preventDefault();restore(e.shiftKey||e.code==='KeyY'?1:-1);
   }
 });
 historyButtons();
-render();
 
 const findToggle = control('findToggle', '⌕  ' + LABELS.find, () => {
   showFind(!toolbar.classList.contains('searching'));
@@ -220,7 +278,7 @@ function reviewFlags(segments) {
 }
 let reviewCursor = -1;
 const review = control('review', LABELS.review, () => {
-  const flags = reviewFlags(SEGS);
+  const flags = reviewFlags(SEGS).filter(f=>!rows[f.i].hidden);
   rows.forEach(row => row.classList.remove('flagged'));
   flags.forEach(f => rows[f.i].classList.add('flagged'));
   reviewCursor = flags.length ? (reviewCursor + 1) % flags.length : -1;

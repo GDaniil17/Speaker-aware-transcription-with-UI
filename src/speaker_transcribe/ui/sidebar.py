@@ -756,6 +756,9 @@ def _whisper_parameters(resolved_backend: str) -> dict[str, object]:
             tr("VAD filter (skip silence)"), value=True, key="vad_filter"
         )
     with st.expander(tr("Advanced Whisper parameters")):
+        options["word_timestamps"] = st.checkbox(
+            tr("Word timestamps (slower)"), key="word_timestamps"
+        )
         temperature_label = st.selectbox(
             tr("Temperature"),
             TEMPERATURE_OPTIONS,
