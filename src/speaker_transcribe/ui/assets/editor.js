@@ -27,10 +27,17 @@ control('replaceToggle',LABELS.replace,()=>{
   replaceBar.hidden=!replaceBar.hidden;
   if (!replaceBar.hidden) replacement.focus();
 });
-const undo=control('undo','↶',()=>restore(-1));
-const redo=control('redo','↷',()=>restore(1));
-undo.title=LABELS.undo;
-redo.title=LABELS.redo;
+function historyControl(id, direction) {
+  const button = control(id, '', () => restore(direction));
+  button.title = LABELS[id];
+  button.setAttribute('aria-label', LABELS[id]);
+  button.innerHTML = '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" ' +
+    'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
+    'stroke-linejoin="round"><path d="M8 5 3 10l5 5M3 10h10a8 8 0 0 1 8 8"/></svg>';
+  return button;
+}
+const undo = historyControl('undo', -1);
+const redo = historyControl('redo', 1);
 const replaceBar=document.createElement('div');
 replaceBar.id='replaceBar';
 replaceBar.hidden=true;
@@ -164,3 +171,30 @@ document.addEventListener('keydown',e=>{
 });
 historyButtons();
 render();
+
+const findToggle = control('findToggle', '⌕  ' + LABELS.find, () => {
+  showFind(!toolbar.classList.contains('searching'));
+});
+toolbar.prepend(findToggle);
+function showFind(open) {
+  toolbar.classList.toggle('searching', open);
+  findToggle.setAttribute('aria-expanded', String(open));
+  if (open) {
+    query.focus();
+    query.select();
+  } else {
+    replaceBar.hidden = true;
+    query.value = '';
+    mark();
+  }
+}
+showFind(false);
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+    e.preventDefault();
+    showFind(true);
+  } else if (e.key === 'Escape' && toolbar.classList.contains('searching')) {
+    showFind(false);
+    findToggle.focus();
+  }
+});

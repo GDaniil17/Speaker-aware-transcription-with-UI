@@ -64,7 +64,6 @@ DOWNLOAD_GB: dict[tuple[str, str], float] = {
     ("cohere", "cohere-transcribe-2.0-nano"): 0.9,
     ("qwen3-asr", QWEN3_ASR_MODEL): 6.1,
     ("whisper", "large-v3-turbo"): 1.6,
-    ("whisper", "small"): 0.5,
     ("sensevoice", SENSEVOICE_MODEL): 0.9,
 }
 
@@ -134,17 +133,13 @@ SENSEVOICE = Pick(
 WHISPER = Pick(
     "whisper",
     "large-v3-turbo",
-    "99 languages and language detection; the choice for anything not listed here.",
+    "Multilingual recognition with automatic language detection. For slower CPUs, "
+    "small is available in Settings.",
 )
 WHISPER_MIXED = Pick(
     "whisper",
     "large-v3-turbo",
     "For recordings that mix languages: detects the language itself.",
-)
-WHISPER_SMALL = Pick(
-    "whisper",
-    "small",
-    "99 languages; fast enough on an ordinary CPU, less accurate than large models.",
 )
 
 _cohere_eu = tuple(
@@ -180,7 +175,7 @@ GROUPS: tuple[LanguageGroup, ...] = (
     LanguageGroup(
         "Chinese and Cantonese",
         ("zh", "yue"),
-        {"cpu": (SENSEVOICE, WHISPER_SMALL), "mlx": (QWEN, SENSEVOICE), "cuda": (QWEN, SENSEVOICE)},
+        {"cpu": (SENSEVOICE, WHISPER), "mlx": (QWEN, SENSEVOICE), "cuda": (QWEN, SENSEVOICE)},
     ),
     LanguageGroup(
         "Korean",
@@ -199,24 +194,24 @@ GROUPS: tuple[LanguageGroup, ...] = (
     LanguageGroup(
         "Arabic and Vietnamese",
         ("ar", "vi"),
-        {"cpu": (COHERE_CPU, WHISPER_SMALL), "mlx": (COHERE, WHISPER)},
+        {"cpu": (COHERE_CPU, WHISPER), "mlx": (COHERE, WHISPER), "cuda": (COHERE, WHISPER)},
     ),
     LanguageGroup(
         "Ukrainian, Czech, Swedish and other EU languages",
         _parakeet_only,
-        {"cpu": (PARAKEET, WHISPER_SMALL), "mlx": (PARAKEET, WHISPER)},
+        {"cpu": (PARAKEET, WHISPER), "mlx": (PARAKEET, WHISPER)},
     ),
     LanguageGroup(
         "Kazakh, Uzbek, Georgian, Armenian and other CIS languages",
         _cis,
-        {"cpu": (GIGAAM_ML, WHISPER_SMALL), "mlx": (GIGAAM_ML, WHISPER)},
+        {"cpu": (GIGAAM_ML, WHISPER), "mlx": (GIGAAM_ML, WHISPER)},
     ),
 )
 
 OTHER = LanguageGroup(
     "Other languages, or not sure",
     (),
-    {"cpu": (WHISPER_SMALL,), "mlx": (WHISPER,), "cuda": (WHISPER,)},
+    {"cpu": (WHISPER,), "mlx": (WHISPER,), "cuda": (WHISPER,)},
 )
 
 

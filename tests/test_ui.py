@@ -195,3 +195,28 @@ def test_file_workers_migrates_existing_session(monkeypatch, saved, expected):
     app.run()
     assert not app.exception
     assert app.sidebar.selectbox(key="file_workers").value == expected
+
+
+def test_focus_history_and_pin(monkeypatch, tmp_path):
+    from speaker_transcribe.ui.library import Recording
+    from speaker_transcribe.ui.source import Source
+
+    items = {
+        key: Recording(Source(path=str(tmp_path / key)), uid=key) for key in ("a.wav", "b.wav")
+    }
+    monkeypatch.setattr("speaker_transcribe.ui.app.load_library", lambda: (items, []))
+    app = _run(monkeypatch)
+    app.button(key="history_button").click().run()
+    assert app.button(key="pin_history").label == "Pin history"
+    app.button(key="pin_history").click().run()
+    assert app.button(key="pin_history").label == "Unpin history"
+    app.button(key="a.wav").click().run()
+    assert app.session_state.history_open
+    app.text_input(key="library_query").set_value("missing").run()
+    assert app.session_state.active == "a.wav"
+    app.text_input(key="library_query").set_value("").run()
+    app.button(key="pin_history").click().run()
+    app.button(key="b.wav").click().run()
+    assert not app.exception
+    assert not app.session_state.history_open
+    assert app.session_state.active == "b.wav"

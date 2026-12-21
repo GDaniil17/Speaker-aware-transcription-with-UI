@@ -195,7 +195,12 @@ You only need the token once. After the first run the model is cached in
    Studio keeps ASR processes warm between batches. Each can hold a model copy.
    Choose Sequential for low-memory systems. Changing the limit affects the
    next batch. Speaker identification shares one pyannote instance.
-7. Switch between **Recordings** to play, edit and export. Speaker names, line
+7. Open **History** to switch recordings. **Pin history** keeps it open while editing.
+   **Download transcript** saves only the current recording with your latest edits.
+   The format selector defaults to TXT and remembers your choice in this browser.
+   **Export options** controls the filename and speaker labels. Use **•••** to
+   rename or reprocess. Press Ctrl/Cmd+F in the editor to search and replace.
+   Speaker names, line
    assignments, text and export settings are separate for each recording.
    By default, `meeting.v2.wav` exports as `meeting.v2.srt`, `.txt`, `.vtt` or
    `.json`. Change **Export name** without renaming the original media.
@@ -226,8 +231,7 @@ Quiet speech may be missed. Off keeps the engine's usual internal segmentation.
 Quick start shows only installed detectors. CLI: `--silence-filter gigaam`,
 `--silence-filter silero` or `--silence-filter off` (default).
 
-**Model guide** at the top of the app (also **Which model should I choose?** in the
-sidebar) recommends an engine for the recording language and your computer, and lists
+**Which model should I choose?** in Settings recommends an engine for the recording language and your computer, and lists
 every language each engine supports. The **EN/RU** switch next
 to *Settings* changes the interface language only, not the recording language.
 
@@ -243,8 +247,7 @@ and reset when switching recordings. Sort by date, name or duration. Use the
 to delete its local copy, transcript, edits, waveform cache and playback previews.
 The imported original and shared models stay in place. Older items may lack duration data.
 
-Studio opens by default. **Focus mode** hides the library and sidebar while
-editing. Select a preset before processing a batch. Interview sets exactly two
+Studio starts with **Settings** and **History** collapsed. Select a preset before processing a batch. Interview sets exactly two
 speakers, Meeting sets 2–8, and Lecture disables diarization. Presets enable
 Silero VAD when available, falling back to GigaAM VAD. Quick start only shows
 compatible presets. Manual changes to VAD or speaker settings select Custom.
@@ -294,9 +297,9 @@ The CLI takes `--engine cohere --model cohere-transcribe-2.0-nano --language ja`
 | Arabic and Vietnamese | Cohere `cohere-transcribe-2.0` · 7× | Cohere `cohere-transcribe-2.0` · 23× | Cohere `cohere-transcribe-2.0` |
 | Ukrainian, Czech, Swedish and other EU languages | Parakeet `parakeet-tdt-0.6b-v3` · 30× | Parakeet `parakeet-tdt-0.6b-v3` · 30× | Parakeet `parakeet-tdt-0.6b-v3` |
 | Kazakh, Uzbek, Georgian, Armenian and other CIS languages | GigaAM `gigaam-multilingual-v2-rnnt` · 59× | GigaAM `gigaam-multilingual-v2-rnnt` · 100× | GigaAM `gigaam-multilingual-v2-rnnt` |
-| Other languages, or not sure | Whisper `small` | Whisper `large-v3-turbo` · 9× | Whisper `large-v3-turbo` |
+| Other languages, or not sure | Whisper `large-v3-turbo` · 5× | Whisper `large-v3-turbo` · 9× | Whisper `large-v3-turbo` |
 
-The number after a model is its speed: × real time, measured on an Apple M4 Pro (its CPU for *CPU only*; for *Mac*, whatever the engine runs on there by default); a four-core laptop can be several times slower, and NVIDIA GPUs were not measured. **Model guide** at the top of the app shows the same picks with an alternative, the reason and the download size, and applies a pick in one click. When the recording language has a better engine than the selected one, the sidebar offers to switch under the language selector.
+The number after a model is its speed: × real time, measured on an Apple M4 Pro (its CPU for *CPU only*; for *Mac*, whatever the engine runs on there by default); a four-core laptop can be several times slower, and NVIDIA GPUs were not measured. **Which model should I choose?** in Settings shows the same picks with an alternative, the reason and the download size, and applies a pick in one click. When the recording language has a better engine than the selected one, the sidebar offers to switch under the language selector.
 
 Notes:
 

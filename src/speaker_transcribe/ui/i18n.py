@@ -17,7 +17,11 @@ RU: dict[str, str] = {
     "Sets speakers and silence filtering for the next run.": (
         "Задаёт число говорящих и фильтр тишины для следующей обработки."
     ),
-    "Focus mode": "Режим фокуса",
+    "History": "История",
+    "Pin history": "Закрепить историю",
+    "Unpin history": "Открепить историю",
+    "Download transcript": "Скачать текст",
+    "Export options": "Параметры экспорта",
     "Preset": "Пресет",
     "Interview": "Интервью",
     "Meeting": "Совещание",
@@ -385,11 +389,10 @@ RU: dict[str, str] = {
     ("**Chinese, Cantonese, Korean:** reported by the model authors, not measured here."): (
         "**Китайский, кантонский, корейский:** по данным авторов моделей, здесь не измерялось."
     ),
-    "99 languages and language detection; the choice for anything not listed here.": (
-        "99 языков и автоопределение языка; выбор для всего, чего нет в списке."
-    ),
-    "99 languages; fast enough on an ordinary CPU, less accurate than large models.": (
-        "99 языков; достаточно быстрая на обычном процессоре, но менее точная, чем большие модели."
+    "Multilingual recognition with automatic language detection. For slower CPUs, "
+    "small is available in Settings.": (
+        "Многоязычное распознавание с автоопределением языка. "
+        "Для слабых процессоров в настройках доступна модель small."
     ),
     "Accurate and very fast for 25 European languages; detects the language itself.": (
         "Точная и очень быстрая для 25 европейских языков; сама определяет язык."

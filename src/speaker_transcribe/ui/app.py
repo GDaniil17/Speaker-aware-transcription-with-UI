@@ -9,7 +9,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from speaker_transcribe.ui import guide, media
+from speaker_transcribe.ui import media
 from speaker_transcribe.ui.formatting import format_duration, format_size
 from speaker_transcribe.ui.i18n import locale_key, remember_locale, tr
 from speaker_transcribe.ui.library import (
@@ -37,12 +37,24 @@ BASIC_MODE_ENV = "SPEAKER_TRANSCRIBE_BASIC"
 
 def main(app_dir: Path) -> None:
     basic_mode = os.environ.get(BASIC_MODE_ENV) == "1"
-    st.set_page_config(page_title="Speaker Transcribe", page_icon="🎙️", layout="wide")
+    st.set_page_config(
+        page_title="Speaker Transcribe",
+        page_icon="🎙️",
+        layout="wide",
+        initial_sidebar_state="collapsed",
+    )
     media.set_static_dir(app_dir / "static")
     media.clear_static_previews_once()
-    st.html("""<style>
+    st.html(
+        """
+    <style>
+    [data-testid="stExpandSidebarButton"] {width:auto;gap:.3rem}
+    [data-testid="stExpandSidebarButton"]::after {content:"SETTINGS_LABEL";font-size:.95rem}
     .stMainBlockContainer {padding-top:4.5rem;padding-bottom:1rem}
-    .stMain h1 {font-size:clamp(1.45rem,2.2vw,2.2rem)}
+    .stMain h1 {font-size:1.5rem;padding:0;line-height:1.35}
+    .st-key-recordingHeading h3 {font-size:1.25rem;line-height:1.4;padding:0;
+        overflow-wrap:anywhere}
+    .stMain button p {font-size:.875rem}
     .st-key-library button {justify-content:flex-start;text-align:left;overflow-wrap:anywhere}
     .st-key-library button[kind="primary"] {background:#5277ee1a;border-color:#6489ef;
         color:inherit;box-shadow:inset 3px 0 #6489ef}
@@ -50,35 +62,58 @@ def main(app_dir: Path) -> None:
     .st-key-library [class*="st-key-remove_"] button {justify-content:center}
     .st-key-library [class*="st-key-remove_"] button p {font-size:22px;opacity:.72}
     .st-key-library [class*="st-key-remove_"] button:hover {color:#dc3545;background:#dc354513}
-    </style>""")
+    </style>""".replace("SETTINGS_LABEL", tr("Settings"))
+    )
     if "recordings" not in st.session_state:
         st.session_state.recordings, st.session_state.read_errors = load_library()
     library = st.session_state.recordings
-    brand, help_column, focus = st.columns([4, 1.5, 1], vertical_alignment="center")
-    brand.title("◉  Speaker Transcribe   ·   Studio")
-    wants_guide = help_column.button(
-        tr("Model guide"), icon=":material/help:", key="guide_open_header"
-    )
-    if library and focus.toggle(tr("Focus mode"), key="studio_focus"):
-        st.html("""<style>
-        [data-testid="stSidebar"],[data-testid="stSidebarCollapsedControl"],
-        .stMain [data-testid="stColumn"]:has(.st-key-library),
-        .stMain .st-key-uploadBox {display:none!important}
-        .stMain [data-testid="stHorizontalBlock"]:has(.st-key-library)
-          > [data-testid="stColumn"]:last-child {width:100%!important;flex:1}
-        .stMainBlockContainer {max-width:1220px}
-        </style>""")
+    state = st.session_state
+    if state.get("batch_notice"):
+        # Streamlit only applies initial_sidebar_state on the first page load.
+        if any(lines for _, _, lines in state.batch_notice) and tuple(
+            map(int, st.__version__.split(".")[:2])
+        ) >= (1, 58):
+            st.html(
+                """<script>
+                if (!document.querySelector('[data-testid="stExpandSidebarButton"]')) {
+                    document.querySelector('[data-testid="stSidebarCollapseButton"] button')
+                        ?.click();
+                }
+                </script>""",
+                unsafe_allow_javascript=True,
+            )
+        state.upload_open = False
+        state.history_open = state.get("history_pinned", False)
+        state.library_query = ""
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.title("◉ Speaker Transcribe · Studio")
+        if library:
+            st.button(tr("Add recordings"), icon=":material/add:", on_click=_toggle_upload)
+            opened = state.get("history_open", False)
+            st.button(
+                f"{tr('History')} ({len(library)}) " + ("▴" if opened else "▾"),
+                icon=":material/history:",
+                on_click=_toggle_history,
+                key="history_button",
+            )
+            if opened:
+                pinned = state.get("history_pinned", False)
+                st.button(
+                    tr("Unpin history") if pinned else tr("Pin history"),
+                    icon=":material/push_pin:",
+                    type="primary" if pinned else "secondary",
+                    key="pin_history",
+                    on_click=_toggle_pin,
+                )
     choices = render_sidebar(basic_mode)
-    if wants_guide:
-        guide.open_guide(choices.options.get("language"))
     for message in st.session_state.read_errors:
         st.warning(message)
     if "pending_batch" in st.session_state:
         watch_batch()
-    with (
-        st.container(key="uploadBox"),
-        st.expander(tr("Add recordings"), expanded=not library, icon=":material/upload_file:"),
-    ):
+    if library and not state.get("upload_open"):
+        st.html("<style>.st-key-uploadBox {display:none}</style>")
+    with st.container(key="uploadBox"):
+        st.subheader(tr("Add recordings"), anchor=False)
         sources = render_source()
         if sources:
             st.caption(
@@ -105,6 +140,27 @@ def main(app_dir: Path) -> None:
     _show_batch_notice()
     if library:
         _workspace(library, choices)
+
+
+def _toggle_upload():
+    st.session_state.upload_open = not st.session_state.get("upload_open", False)
+
+
+def _toggle_history():
+    state = st.session_state
+    state.history_open = not state.get("history_open", False)
+    if not state.history_open:
+        state.history_pinned = False
+
+
+def _toggle_pin():
+    st.session_state.history_pinned = not st.session_state.get("history_pinned", False)
+
+
+def _select_recording(uid):
+    state = st.session_state
+    state.active = uid
+    state.history_open = state.get("history_pinned", False)
 
 
 def _show_batch_notice() -> None:
@@ -267,11 +323,14 @@ def _confirm_delete(item):
 
 
 def _workspace(library: dict[str, Recording], choices: Choices) -> None:
-    active = st.session_state.get("active")
-    if active not in library:
-        active = next(iter(library))
+    # Keep both columns mounted so toggling history preserves playback and undo.
+    if not st.session_state.get("history_open"):
+        st.html("""<style>
+        .stMain [data-testid="stColumn"]:has(.st-key-library) {display:none!important}
+        .stMain [data-testid="stHorizontalBlock"]:has(.st-key-library)
+          > [data-testid="stColumn"]:last-child {width:100%!important;flex:1}
+        </style>""")
     left, right = st.columns([1, 3], gap="medium")
-    left.subheader(f"{tr('Recordings')} · {len(library)}")
     modes = ["Newest first", "By name", "Longest first"]
     order = left.selectbox(
         tr("Sort"),
@@ -287,8 +346,9 @@ def _workspace(library: dict[str, Recording], choices: Choices) -> None:
         return -r.duration if order == modes[2] else -r.created
 
     library = {r.uid: r for r in sorted(library.values(), key=sort_key)}
-    if not st.session_state.get("active"):
-        active = next(iter(library))
+    if st.session_state.get("active") not in library:
+        st.session_state.active = next(iter(library))
+    active = st.session_state.active
     with left.container(key="library"):
         query = st.text_input(
             tr("Search recordings"),
@@ -307,14 +367,9 @@ def _workspace(library: dict[str, Recording], choices: Choices) -> None:
                     st.dialog(tr("Archive settings"))(_choose_archive)(library, hits)
             else:
                 _download(list(library.values()))
-        # Editing the matched phrase must not unmount the editor mid-keystroke.
-        editing = st.session_state.get("ack_" + active, False)
+        # Filtering history must never silently change the download target.
         if not hits:
             st.info(tr("No matches. Try another query."))
-            if not editing:
-                return
-        if active not in hits and not editing:
-            active = st.session_state.active = next(iter(hits))
         day = None
         with st.container(height=480 if len(hits) > 5 else "content"):
             for uid, item in library.items():
@@ -335,14 +390,14 @@ def _workspace(library: dict[str, Recording], choices: Choices) -> None:
                     use_container_width=True,
                 ):
                     st.dialog(tr("Remove recording"))(_confirm_delete)(item)
-                if entry.button(
+                entry.button(
                     _display_name(item),
                     key=uid,
                     type="primary" if active == uid else "secondary",
                     use_container_width=True,
-                ):
-                    st.session_state.active = uid
-                    st.rerun()
+                    on_click=_select_recording,
+                    args=(uid,),
+                )
                 status = tr("Failed") if item.error else tr("No speech")
                 if item.segments:
                     count, lines = item.summary()
@@ -361,9 +416,10 @@ def _workspace(library: dict[str, Recording], choices: Choices) -> None:
                 _delete_items(list(library.values()))
     item = library[active]
     with right:
-        heading, menu = st.columns([6, 1])
+        row = st.container(horizontal=True, vertical_alignment="center", key="recordingHeading")
+        heading = row.container()
         heading.subheader(_display_name(item), anchor=False)
-        with menu.popover("•••"):
+        with row.popover("•••"):
             st.text(item.source.name)
             title = st.text_input(
                 tr("Recording title"), item.title or item.source.name, key="title_" + active
@@ -373,23 +429,8 @@ def _workspace(library: dict[str, Recording], choices: Choices) -> None:
                 item.save()
                 st.session_state.active = active
                 st.rerun()
-        details = [item.model]
-        if item.detector != "off":
-            details.append({"gigaam": "GigaAM VAD", "silero": "Silero VAD"}[item.detector])
-        st.caption("  ·  ".join(details))
-        completed = (item.timeline or {}).get("completed_at")
-        if completed:
-            st.caption(
-                tr("Last updated")
-                + " · "
-                + datetime.fromtimestamp(completed).strftime("%d.%m.%Y %H:%M:%S")
-            )
-
-        with st.popover(
-            tr("Reprocess with current settings"),
-            icon=":material/refresh:",
-            use_container_width=True,
-        ):
+            st.divider()
+            st.markdown("**" + tr("Reprocess with current settings") + "**")
             st.write(tr("Reprocess this recording using the settings on the left."))
             st.caption(tr("The new transcript will appear here. Existing edits will be replaced."))
             if st.button(
@@ -402,6 +443,18 @@ def _workspace(library: dict[str, Recording], choices: Choices) -> None:
                     show_token_needed()
                 else:
                     start_batch([item], choices)
+        details = [item.model]
+        if item.detector != "off":
+            details.append({"gigaam": "GigaAM VAD", "silero": "Silero VAD"}[item.detector])
+        completed = (item.timeline or {}).get("completed_at")
+        if completed:
+            details.append(
+                tr("Last updated")
+                + " · "
+                + datetime.fromtimestamp(completed).strftime("%d.%m.%Y %H:%M:%S")
+            )
+
+        heading.caption("  ·  ".join(details))
         if item.error:
             st.error(item.error)
         if item.segments:

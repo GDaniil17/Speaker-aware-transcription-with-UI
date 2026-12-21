@@ -5,6 +5,7 @@ window.addEventListener('message', ({source, data}) => {
   if (source !== window.parent || data?.type !== 'studio-theme' || !data.theme) return;
   const {textColor, base, backgroundColor} = data.theme;
   const root = document.documentElement;
+  if (backgroundColor) root.style.setProperty("--studio-bg", backgroundColor);
   if (textColor && CSS.supports('color', textColor)) {
     root.style.setProperty('--studio-text', textColor);
   }
@@ -353,8 +354,33 @@ function download(name, text) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 const EXPORTS = { ex_txt: toTxt, ex_srt: toSrt, ex_vtt: toVtt, ex_json: toJson };
-Object.keys(EXPORTS).forEach((id) => {
-  document.getElementById(id).addEventListener('click', () => {
-    download(exportName() + '.' + id.slice(3), EXPORTS[id]());
-  });
+const quickDownload = document.getElementById('quickDownload');
+const formatPicker = document.getElementById('format');
+const formatKey = 'speaker-transcribe.export-format';
+function setFormat(fmt) {
+  formatPicker.value = fmt;
+  quickDownload.textContent = '↓  ' + LABELS.download;
+  quickDownload.title = exportName() + '.' + fmt;
+}
+function downloadCurrent(fmt) {
+  setFormat(fmt);
+  download(exportName() + '.' + fmt, EXPORTS['ex_' + fmt]());
+}
+function chooseFormat(fmt) {
+  setFormat(fmt);
+  try { localStorage.setItem(formatKey, fmt); } catch { /* Private browsing */ }
+}
+try {
+  const preferred = localStorage.getItem(formatKey);
+  if (EXPORTS['ex_' + preferred]) formatPicker.value = preferred;
+} catch { /* Keep TXT when storage is disabled. */ }
+setFormat(formatPicker.value);
+formatPicker.onchange = () => chooseFormat(formatPicker.value);
+nameInput.addEventListener('input', () => setFormat(formatPicker.value));
+quickDownload.onclick = () => downloadCurrent(formatPicker.value);
+Object.keys(EXPORTS).forEach(id => {
+  document.getElementById(id).onclick = () => {
+    chooseFormat(id.slice(3));
+    downloadCurrent(formatPicker.value);
+  };
 });

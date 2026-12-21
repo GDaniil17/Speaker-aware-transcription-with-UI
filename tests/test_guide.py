@@ -19,6 +19,12 @@ def test_every_pick_names_an_existing_engine_and_model():
         assert pick.model in ENGINES[pick.engine].models
 
 
+def test_small_is_manual_only():
+    assert "small" in ENGINES["whisper"].models
+    for group, profile, pick in all_picks():
+        assert (pick.engine, pick.model) != ("whisper", "small"), (group.name, profile)
+
+
 def languages_of(pick):
     if pick.engine == "gigaam":
         return gigaam_languages(pick.model)

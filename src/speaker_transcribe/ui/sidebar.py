@@ -183,10 +183,10 @@ def render_sidebar(basic_mode: bool) -> Choices:
     with st.sidebar:
         _header()
         filters = {"off": tr("Off")}
-        if faster_whisper_available():
-            filters["silero"] = "Silero VAD"
         if not basic_mode and importlib.util.find_spec("gigaam"):
             filters["gigaam"] = "GigaAM VAD"
+        if faster_whisper_available():
+            filters["silero"] = "Silero VAD"
         presets = ["Custom"]
         if not basic_mode:
             presets.extend(["Interview", "Meeting"])
@@ -205,6 +205,13 @@ def render_sidebar(basic_mode: bool) -> Choices:
 
         engine, engine_ok = _engine_picker(basic_mode)
         options, resolved_backend = _model_and_language(engine, basic_mode)
+        if st.button(
+            tr("Which model should I choose?"),
+            key="guide_open_sidebar",
+            icon=":material/help:",
+            use_container_width=True,
+        ):
+            guide.open_guide(options["language"])
         guide.hint(engine, options["language"])
         options.update(_hardware_options(engine, str(options["whisper_model"])))
         if "backend" in options and options["backend"] != "auto":
@@ -235,13 +242,6 @@ def render_sidebar(basic_mode: bool) -> Choices:
                 value=True,
                 help=tr("Choose recordings and formats before downloading."),
             )
-        if st.button(
-            tr("Which model should I choose?"),
-            key="guide_open_sidebar",
-            icon=":material/help:",
-            use_container_width=True,
-        ):
-            guide.open_guide(options["language"])
     return Choices(
         engine=engine,
         engine_ok=engine_ok,

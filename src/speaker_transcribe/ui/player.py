@@ -37,6 +37,7 @@ def _asset(name: str) -> str:
 def _labels() -> dict[str, str]:
     """Interface text used inside the component, in the current language."""
     return {
+        "download": tr("Download transcript"),
         "find": tr("Find in recording"),
         "replace": tr("Replace"),
         "newText": tr("Replace with"),
@@ -126,8 +127,15 @@ def player_html(
         '<!doctype html><html><head><meta charset="utf-8"><style>'
         + _asset("player.css")
         + "</style></head><body>"
-        + stage
-        + '<div id="speakers"></div><div id="transcript"></div>'
+        + '<div id="quickBar"><small id="draft" role="status">'
+        + html.escape(tr("Saved locally"))
+        + '</small><button id="quickDownload"></button>'
+        + f'<select id="format" aria-label="{html.escape(tr("Export options"))}">'
+        + "".join(
+            f'<option value="{fmt}">{fmt.upper()}</option>' for fmt in ("txt", "srt", "vtt", "json")
+        )
+        + "</select></div>"
+        + f'<details id="options"><summary>{html.escape(tr("Export options"))}</summary>'
         + f'<label id="filename">{html.escape(tr("Export name"))}'
         + '<input id="name" maxlength="160" /></label>'
         + '<div id="exports">'
@@ -135,8 +143,10 @@ def player_html(
         + f'<input type="checkbox" id="ex_spk" checked> {html.escape(tr("Speaker labels"))}</label>'
         + '<button id="ex_txt">⬇ .txt</button><button id="ex_srt">⬇ .srt</button>'
         + '<button id="ex_vtt">⬇ .vtt</button><button id="ex_json">⬇ .json</button>'
-        + f'</div><small id="draft">{html.escape(tr("Saved locally"))}'
-        + "</small><script>"
+        + "</div></details>"
+        + stage
+        + '<div id="speakers"></div><div id="transcript"></div>'
+        + "<script>"
         + data_js
         + _asset("player.js")
         + _asset("editor.js")
