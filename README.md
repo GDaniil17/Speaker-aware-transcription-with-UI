@@ -12,7 +12,7 @@ Whisper (or another local speech-recognition engine) writes the text, and
 check the result next to the video, fix names or lines, and download TXT, SRT, VTT or
 JSON.
 
-![Studio with a recordings library, waveform, speaker labels and transcript search](docs/screenshots/transcript-editor.png)
+![Studio with pinned history, one-click transcript download, waveform and speaker labels](docs/screenshots/transcript-editor.png)
 
 ## Features
 
