@@ -25,7 +25,6 @@ from speaker_transcribe.ui.player import render_transcript
 from speaker_transcribe.ui.run import (
     is_processing,
     show_last_run,
-    show_token_needed,
     start_batch,
     watch_batch,
 )
@@ -119,11 +118,9 @@ def main(app_dir: Path) -> None:
         st.subheader(tr("Add recordings"), anchor=False)
         sources = render_source()
         if sources:
-            st.caption(
-                tr("Files in queue")
-                + f" · {len(sources)}  —  "
-                + tr("One settings preset for all files.")
-            )
+            st.caption(tr("Files in queue") + f" · {len(sources)}  —  " + choices.summary())
+            if hint := choices.setup_hint():
+                st.info(hint)
         run = st.button(
             tr("Transcribe") + (f" · {len(sources)}" if len(sources) > 1 else ""),
             type="primary",
@@ -131,12 +128,9 @@ def main(app_dir: Path) -> None:
             use_container_width=True,
             disabled=not sources or not choices.can_run,
         )
-        if sources and choices.engine_ok and not choices.model_ready:
-            st.caption(tr("Download the selected model in Settings to start processing."))
+
     remember_locale()
-    if run and choices.needs_token:
-        show_token_needed()
-    elif run:
+    if run:
         batch = [Recording(source) for source in sources]
         st.session_state.batch_number = st.session_state.get("batch_number", 0) + 1
         start_batch(batch, choices)
@@ -442,7 +436,9 @@ def _workspace(library: dict[str, Recording], choices: Choices) -> None:
                 st.rerun()
             st.divider()
             st.markdown("**" + tr("Reprocess with current settings") + "**")
-            st.write(tr("Reprocess this recording using the settings on the left."))
+            st.write(choices.summary())
+            if hint := choices.setup_hint():
+                st.info(hint)
             st.caption(tr("The current transcript is saved as a version before replacement."))
             if st.button(
                 tr("Start reprocessing"),
@@ -450,10 +446,7 @@ def _workspace(library: dict[str, Recording], choices: Choices) -> None:
                 type="primary",
                 disabled=not choices.can_run or is_processing(item.uid),
             ):
-                if choices.needs_token:
-                    show_token_needed()
-                else:
-                    start_batch([item], choices)
+                start_batch([item], choices)
         details = [item.model]
         if item.detector != "off":
             details.append({"gigaam": "GigaAM VAD", "silero": "Silero VAD"}[item.detector])

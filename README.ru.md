@@ -180,7 +180,7 @@ Mac с чипом M-серии и macOS 14+, а в остальных случа
 
 ## Как пользоваться
 
-<img src="docs/screenshots/settings-sidebar-ru.png" alt="Настройки с выбором модели, определением говорящих и словарями" width="260" align="right">
+<img src="docs/screenshots/settings-sidebar-ru.png" alt="Настройки GigaAM, размеры моделей, управление хранилищем и определение говорящих с Nemotron" width="260" align="right">
 
 1. **Выберите движок и модель** в боковой панели. Whisper `large-v3-turbo` хорошо
    подходит по умолчанию. В первый раз нажмите **Скачать модель**: на кнопке видно,

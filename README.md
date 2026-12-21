@@ -177,7 +177,7 @@ You only need the token once. After the first run the model is cached in
 
 ## Using the app
 
-<img src="docs/screenshots/settings-sidebar.png" alt="Settings with model selection, speaker identification and dictionaries" width="260" align="right">
+<img src="docs/screenshots/settings-sidebar.png" alt="Settings with GigaAM, model sizes, storage management and Nemotron speaker detection" width="260" align="right">
 
 1. **Pick an engine and a model** in the sidebar. Whisper `large-v3-turbo` is a good
    default. Click **Download model** the first time: the button shows how much will be

@@ -222,3 +222,12 @@ def download_model(
         ensure_repo_downloaded(repo, report, patterns)
         if on_progress:
             on_progress(f"{repo} · ready", (index + 1 + int(v4)) / count, 0.0)
+
+
+def run_cache_cleanup(cleanup: Callable[[], None]) -> None:
+    """Serialize maintenance with download starts across Streamlit sessions."""
+    with _TASKS_LOCK:
+        if any(not task.done.is_set() for task in _TASKS.values()):
+            raise RuntimeError("Download in progress")
+        cleanup()
+        _TASKS.clear()

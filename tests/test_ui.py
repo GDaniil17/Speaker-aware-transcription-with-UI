@@ -220,3 +220,44 @@ def test_focus_history_and_pin(monkeypatch, tmp_path):
     assert not app.exception
     assert not app.session_state.history_open
     assert app.session_state.active == "b.wav"
+
+
+def test_speaker_setup_follows_selected_model(monkeypatch):
+    from speaker_transcribe.ui import sidebar
+
+    monkeypatch.setattr(sidebar, "diarization_model_cached", lambda _: False)
+    monkeypatch.setattr(sidebar, "get_hf_token", lambda: "")
+    monkeypatch.setattr(sidebar, "engine_available", lambda _: True)
+    monkeypatch.setattr(sidebar, "model_is_cached", lambda *args: True)
+    app = _run(monkeypatch)
+    app.sidebar.toggle(key="diarize").set_value(True).run()
+    assert app.sidebar.text_input(key="hf_token_input").value == ""
+    assert any("Speaker count · 2–5" in e.label for e in app.sidebar.expander)
+    app.sidebar.number_input(key="min_speakers").set_value(6).run()
+    assert any("Minimum cannot" in e.value for e in app.sidebar.error)
+    app.sidebar.selectbox(key="speaker_method").set_value("nemotron").run()
+    assert not app.exception
+    assert not any(t.key == "hf_token_input" for t in app.sidebar.text_input)
+    assert not any(n.key == "min_speakers" for n in app.sidebar.number_input)
+    assert any("Up to 8 speakers" in c.value for c in app.sidebar.caption)
+    assert not app.sidebar.error
+    app.sidebar.toggle(key="diarize").set_value(False).run()
+    app.sidebar.toggle(key="diarize").set_value(True).run()
+    assert app.sidebar.selectbox(key="speaker_method").value == "nemotron"
+    app.sidebar.selectbox(key="speaker_method").set_value("pyannote").run()
+    assert app.sidebar.number_input(key="min_speakers").value == 6
+    app.sidebar.selectbox(key="speaker_method").set_value("nemotron").run()
+    app.sidebar.selectbox(key="ui_language").set_value("RU").run()
+    assert any("до 8 говорящих" in c.value for c in app.sidebar.caption)
+    assert not app.exception
+
+
+def test_cached_pyannote_only_shows_status_when_enabled(monkeypatch):
+    from speaker_transcribe.ui import sidebar
+
+    monkeypatch.setattr(sidebar, "diarization_model_cached", lambda _: True)
+    app = _run(monkeypatch)
+    assert any("Ready offline" in c.value for c in app.sidebar.caption)
+    assert not any(t.key == "hf_token_input" for t in app.sidebar.text_input)
+    app.sidebar.toggle(key="diarize").set_value(False).run()
+    assert not any("Ready offline" in c.value for c in app.sidebar.caption)

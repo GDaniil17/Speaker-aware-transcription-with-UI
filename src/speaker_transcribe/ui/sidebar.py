@@ -35,6 +35,7 @@ from speaker_transcribe.engine_install import (
     replaced_engine,
 )
 from speaker_transcribe.file_queue import max_file_workers
+from speaker_transcribe.guide import estimated_bytes
 from speaker_transcribe.hub import diarization_model_cached
 from speaker_transcribe.model_downloads import (
     ModelDownloadTask,
@@ -57,6 +58,7 @@ from speaker_transcribe.runtime import (
 from speaker_transcribe.ui import dictionaries, guide
 from speaker_transcribe.ui.formatting import format_duration, format_size
 from speaker_transcribe.ui.i18n import locale_key, progress_text, tr
+from speaker_transcribe.ui.storage import open_storage
 
 TEMPERATURE_PRESETS: dict[str, float | tuple[float, ...]] = {
     "Fallback schedule": (0.0, 0.2, 0.4, 0.6, 0.8, 1.0),
@@ -85,9 +87,39 @@ class Choices:
     # Settings fields other than input_path and hf_token.
     options: dict[str, object] = field(default_factory=dict)
 
+    def setup_hint(self) -> str:
+        """Next step when Settings is collapsed."""
+        if not self.engine_ok:
+            return tr("Install the selected engine in Settings.")
+        if not self.model_ready:
+            if (
+                self.options.get("diarization_model") == SPEECH_REPOS["nemotron"]
+                and not self.diar_cached
+            ):
+                return tr("Set up Nemotron 3 in Settings → Identify speakers.")
+            return tr("Download the selected model in Settings to start processing.")
+        if self.ladder_error:
+            return tr("Settings") + " · " + self.ladder_error
+        if self.needs_token:
+            return tr("In Settings, enter a Hugging Face token for pyannote or select Nemotron 3.")
+        return ""
+
+    def summary(self) -> str:
+        model = self.options["whisper_model"]
+        speakers = tr("Transcription only")
+        if self.diarize:
+            speakers = (
+                "Nemotron 3"
+                if self.options.get("diarization_model") == SPEECH_REPOS["nemotron"]
+                else "pyannote"
+            )
+        return f"{model} · {speakers}"
+
     @property
     def can_run(self) -> bool:
-        return self.engine_ok and self.model_ready and not self.ladder_error
+        return (
+            self.engine_ok and self.model_ready and not self.ladder_error and not self.needs_token
+        )
 
     @property
     def needs_token(self) -> bool:
@@ -210,15 +242,9 @@ def render_sidebar(basic_mode: bool) -> Choices:
                 help=tr("Sets speakers and silence filtering for the next run."),
             )
 
+        st.markdown("**" + tr("Transcription") + "**")
         engine, engine_ok = _engine_picker(basic_mode)
         options, resolved_backend = _model_and_language(engine, basic_mode)
-        if st.button(
-            tr("Which model should I choose?"),
-            key="guide_open_sidebar",
-            icon=":material/help:",
-            use_container_width=True,
-        ):
-            guide.open_guide(options["language"])
         guide.hint(engine, options["language"])
         options.update(_hardware_options(engine, str(options["whisper_model"])))
         if "backend" in options and options["backend"] != "auto":
@@ -226,8 +252,18 @@ def render_sidebar(basic_mode: bool) -> Choices:
         model_ready = _model_download(
             engine, str(options["whisper_model"]), resolved_backend, engine_ok
         )
+        if st.button(
+            tr("Which model should I choose?"),
+            key="guide_open_sidebar",
+            icon=":material/help:",
+            use_container_width=True,
+        ):
+            guide.open_guide(options["language"])
+        if st.button(tr("Manage storage"), icon=":material/hard_drive:", use_container_width=True):
+            open_storage()
         st.divider()
 
+        st.markdown("**" + tr("Audio and speakers") + "**")
         if len(filters) > 1:
             options["silence_filter"] = st.selectbox(
                 tr("Skip silence before transcription"),
@@ -241,6 +277,7 @@ def render_sidebar(basic_mode: bool) -> Choices:
         if speakers.get("diarization_model") == SPEECH_REPOS["nemotron"]:
             model_ready = model_ready and diar_cached
         options.update(speakers, diarize=diarize)
+        st.divider()
         with st.container():
             options["dictionary"] = dictionaries.render(engine)
         if engine == "qwen3-asr":
@@ -257,6 +294,8 @@ def render_sidebar(basic_mode: bool) -> Choices:
                 )
         options.update(_audio_range())
         recovery, ladder_error = _advanced(engine, resolved_backend)
+        if speakers.get("min_speakers", 1) > speakers.get("max_speakers", 5):
+            ladder_error = tr("Minimum cannot exceed maximum.")
         options.update(recovery)
         with st.expander(tr("Interface and export")):
             st.toggle(
@@ -514,22 +553,40 @@ def _model_download(engine: str, model: str, resolved_backend: str, engine_ok: b
     downloading_this = active_download is not None and active_download is download_task
     download_error = download_task.snapshot()[3] if download_task is not None else None
     model_ready = not downloading_this and model_is_cached(engine, model, resolved_backend)
+    estimate = estimated_bytes(
+        engine, model, parakeet_backend() if engine == "parakeet" else resolved_backend
+    )
+    hint = f" · ≈ {format_size(estimate)}" if estimate else ""
     if model_ready:
-        st.caption(f"✓ {tr('Downloaded and ready')}")
+        st.caption(f"✓ {tr('Downloaded and ready')}{hint}")
         return True
+    if hint and (active_download or not engine_ok):
+        st.caption(tr("Disk") + hint)
     if not engine_ok:
         return False
 
-    size_label = ""  # what still has to be downloaded, when the Hub can tell us
+    size_label = hint  # what still has to be downloaded, when the Hub can tell us
+    display_name = "Nemotron 3" if engine == "nemotron" else model
     if downloading_this:
-        st.info(f"↓ {tr('Downloading model…')} · **{model}**")
+        st.info(f"↓ {tr('Downloading model…')} · **{display_name}**")
     elif active_download is not None:
         st.info(f"{tr('Another model is downloading.')} · **{active_download.model}**")
     else:
         size = download_size(engine, model, resolved_backend)
         if size:
             size_label = f" · {format_size(size)}"
-        st.info(f"↓ {tr('Download required')} · **{model}**{size_label}")
+        elif (
+            engine == "whisper"
+            and model in ("distil-large-v3.5", "distil-small.en")
+            and resolved_backend == "mlx"
+        ):
+            st.caption(
+                tr(
+                    "MLX repository unavailable? Choose faster-whisper under Computing if "
+                    "installed."
+                )
+            )
+        st.info(f"↓ {tr('Download required')} · **{display_name}**{size_label}")
         if download_error:
             st.error(f"{tr('Model download failed')}: {download_error}")
     if active_download is not None:
@@ -537,9 +594,10 @@ def _model_download(engine: str, model: str, resolved_backend: str, engine_ok: b
     elif download_error:
         button_label = tr("Retry download")
     else:
-        button_label = tr("Download model") + size_label
+        button_label = tr("Download model")
     if st.button(
-        f"↓ {button_label}",
+        button_label,
+        icon=":material/download:",
         key="download_nemotron" if engine == "nemotron" else "download_selected_model",
         use_container_width=True,
         disabled=active_download is not None,
@@ -569,74 +627,98 @@ def _speakers(basic_mode: bool) -> tuple[bool, bool, str, dict[str, object]]:
         key="diarize",
         on_change=_manual,
     )
-    if diarize and not basic_mode:
-        method = st.selectbox(
-            tr("Speaker identification model"),
-            ["pyannote", "nemotron"],
-            format_func=lambda k: (
-                "pyannote · Community-1" if k == "pyannote" else "NVIDIA · Nemotron 3"
-            ),
-            key="speaker_method",
-        )
-        if method == "nemotron":
-            st.caption(tr("Automatic speaker count, up to 8. No pyannote token required."))
-            installed = engine_available("nemotron")
-            if not installed:
-                _install_engine_prompt("nemotron")
-            cached = installed and _model_download(
-                "nemotron", SPEECH_REPOS["nemotron"], "auto", installed
-            )
-            return True, cached, "", {"diarization_model": SPEECH_REPOS["nemotron"]}
-    if basic_mode:
-        st.caption(tr("Speaker identification needs the full setup (start with --full)."))
-    elif diar_cached:
-        st.caption(f"✓ {tr('Ready offline')}")
-    if diarize and not basic_mode:
-        needs_access = not diar_cached and st.session_state.get("show_pyannote_access", False)
-        speaker_count = st.expander(tr("Speaker count"), expanded=needs_access)
-        if needs_access:
-            with speaker_count:
-                st.markdown(f"**{tr('Hugging Face access for pyannote')}**")
-                st.markdown(
-                    f"1. [{tr('Open the pyannote model page')}](https://huggingface.co/{DIARIZATION_MODEL})"
-                    f" — {tr('Sign in and accept the model terms.')}\n"
-                    f"2. [{tr('Create a token')}](https://huggingface.co/settings/tokens)"
-                    f" — {tr('Use a Read token from the same account.')}\n"
-                    f"3. {tr('Paste it below and retry processing.')}"
-                )
-                st.caption(tr("Fine-grained tokens need read access to public gated repositories."))
-                typed_token = st.text_input(
-                    tr("Hugging Face token"),
-                    type="password",
-                    placeholder="HF_TOKEN (.env)" if env_token else "hf_…",
-                    key="hf_token_input",
-                    help=tr("The token entered here is kept for this session."),
-                )
-                hf_token = typed_token.strip() or env_token
-                if diarize and not diar_cached and not hf_token.strip():
-                    st.warning(tr("Add a token or turn off speaker identification."))
-        col_a, col_b = speaker_count.columns(2)
-        min_speakers = col_a.number_input(
-            tr("Min speakers"),
+    # Streamlit discards widget values when a conditional control disappears.
+    if not diarize or st.session_state.get("speaker_method") == "nemotron":
+        for key in ("min_speakers", "max_speakers"):
+            if key in st.session_state:
+                st.session_state[key] = st.session_state[key]
+    if basic_mode or not diarize:
+        if "speaker_method" in st.session_state:
+            st.session_state.speaker_method = st.session_state.speaker_method
+        if basic_mode:
+            st.caption(tr("Speaker identification needs the full setup (start with --full)."))
+        else:
+            st.caption(tr("Transcription only; you can edit speaker labels later."))
+        return False, diar_cached, env_token, {"min_speakers": 1, "max_speakers": 5}
+
+    method = st.selectbox(
+        tr("Speaker identification model"),
+        ["pyannote", "nemotron"],
+        format_func=lambda k: (
+            "pyannote · Community-1" if k == "pyannote" else "NVIDIA · Nemotron 3"
+        ),
+        key="speaker_method",
+        help=tr("Use pyannote to set a speaker range. Nemotron counts speakers automatically."),
+    )
+    if method == "nemotron":
+        st.caption(tr("Automatic speaker detection · Up to 8 speakers"))
+        installed = engine_available("nemotron")
+        if not installed:
+            _install_engine_prompt("nemotron")
+        cached = _model_download("nemotron", SPEECH_REPOS["nemotron"], "auto", installed)
+        return True, installed and cached, "", {"diarization_model": SPEECH_REPOS["nemotron"]}
+
+    size = format_size(estimated_bytes("pyannote", DIARIZATION_MODEL))
+    if diar_cached:
+        st.caption(f"✓ {tr('Ready offline')} · ≈ {size}")
+    else:
+        st.caption(tr("First download") + f" · ≈ {size}")
+        hf_token = _pyannote_access(env_token)
+
+    low = st.session_state.get("min_speakers", 2)
+    high = st.session_state.get("max_speakers", 5)
+    count = str(low) if low == high else f"{low}–{high}"
+    with st.expander(f"{tr('Speaker count')} · {count}", expanded=low > high):
+        st.caption(tr("Know the exact count? Set both values to the same number."))
+        left, right = st.columns(2)
+        minimum = left.number_input(
+            tr("Minimum"),
             1,
             20,
             None if "min_speakers" in st.session_state else 2,
             key="min_speakers",
             on_change=_manual,
         )
-        max_speakers = col_b.number_input(
-            tr("Max speakers"),
+        maximum = right.number_input(
+            tr("Maximum"),
             1,
             20,
             None if "max_speakers" in st.session_state else 5,
             key="max_speakers",
             on_change=_manual,
         )
-    else:
-        min_speakers, max_speakers = 1, 5
-        st.caption(tr("Transcription only; you can edit speaker labels later."))
-    options = {"min_speakers": int(min_speakers), "max_speakers": int(max_speakers)}
-    return diarize, diar_cached, hf_token.strip(), options
+    if minimum > maximum:
+        st.error(tr("Minimum cannot exceed maximum."))
+    return True, diar_cached, hf_token, {"min_speakers": int(minimum), "max_speakers": int(maximum)}
+
+
+def _pyannote_access(env_token: str) -> str:
+    """Ask for credentials only for the initial gated download."""
+    requested = st.session_state.pop("show_pyannote_access", False)
+    with st.expander(tr("Hugging Face access for pyannote"), expanded=requested or not env_token):
+        if not env_token or requested:
+            st.caption(tr("A Hugging Face token is needed once to download the speaker model."))
+        else:
+            st.caption(tr("Token found in settings."))
+        st.markdown(
+            f"1. [{tr('Open the pyannote model page')}](https://huggingface.co/{DIARIZATION_MODEL})"
+            f" — {tr('Sign in and accept the model terms.')}\n"
+            f"2. [{tr('Create a token')}](https://huggingface.co/settings/tokens)"
+            f" — {tr('Use a Read token from the same account.')}"
+        )
+        typed = st.text_input(
+            tr("Hugging Face token"),
+            type="password",
+            placeholder="HF_TOKEN (.env)" if env_token else "hf_…",
+            key="hf_token_input",
+            help=tr("The token entered here is kept for this session.")
+            + " "
+            + tr("Fine-grained tokens need read access to public gated repositories."),
+        )
+    token = typed.strip() or env_token
+    if not token:
+        st.caption(tr("Without a token, select Nemotron 3 or turn off speaker identification."))
+    return token
 
 
 def _audio_range() -> dict[str, object]:

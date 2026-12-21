@@ -10,6 +10,42 @@ from __future__ import annotations
 import streamlit as st
 
 RU: dict[str, str] = {
+    "Disk": "На диске",
+    "Disk and RAM": "Диск и память",
+    "Peak RAM on M4 Pro": "Пик ОЗУ на M4 Pro",
+    (
+        "Approximate disk sizes vary by backend. RAM is the measured peak of one M4 "
+        "Pro worker on short clips or full meetings for diarization. A dash means "
+        "unmeasured."
+    ): (
+        "Размеры на диске примерные и зависят от движка. Пик памяти одного процесса "
+        "на M4 Pro измерен на коротких фрагментах речи, для диаризации — на полных "
+        "встречах. Прочерк означает, что замеров нет."
+    ),
+    ("MLX repository unavailable? Choose faster-whisper under Computing if installed."): (
+        "Репозиторий MLX недоступен? Если установлен faster-whisper, выберите его в "
+        "настройках вычислений."
+    ),
+    "Manage storage": "Управление хранилищем",
+    "Model cache": "Кэш моделей",
+    "Incomplete downloads": "Незавершённые загрузки",
+    "Preview cache": "Кэш предпросмотра",
+    "Audio and video previews": "Предпросмотр аудио и видео",
+    "No cached files found.": "Кэш пуст.",
+    (
+        "Sizes include shared files and all cached revisions. Other apps may use "
+        "them. Removing a repository removes all its cached variants. Previews "
+        "regenerate on demand. Recordings and transcripts stay intact."
+    ): (
+        "Размеры учитывают общие файлы и все версии. Удаление репозитория затронет "
+        "все его локальные варианты, в том числе используемые другими приложениями. "
+        "Предпросмотр создаётся заново по запросу. Записи и расшифровки сохранятся."
+    ),
+    "Wait for downloads and processing to finish.": "Дождитесь окончания загрузки и обработки.",
+    "I confirm permanent deletion of the selected files.": "Удалить файлы безвозвратно.",
+    "Delete selected": "Удалить выбранное",
+    "Cache changed. Reopen storage.": "Содержимое изменилось. Откройте хранилище заново.",
+    "Download in progress": "Идёт загрузка",
     "Word timestamps (slower)": "Метки времени слов (медленнее)",
     "Editor tools": "Инструменты редактора",
     "Playback speed": "Скорость воспроизведения",
@@ -65,9 +101,30 @@ RU: dict[str, str] = {
     "Context prompt": "Контекст распознавания",
     "Translate speech to": "Перевести речь на",
     "Speaker identification model": "Модель определения говорящих",
-    "Automatic speaker count, up to 8. No pyannote token required.": (
-        "До 8 говорящих, количество определяется автоматически. Токен pyannote не нужен."
+    "Audio and speakers": ("Аудио и говорящие"),
+    "Use pyannote to set a speaker range. Nemotron counts speakers automatically.": (
+        "В pyannote можно задать число говорящих. Nemotron определяет его автоматически."
     ),
+    "Automatic speaker detection · Up to 8 speakers": ("Автоопределение · до 8 говорящих"),
+    "First download": ("Первая загрузка"),
+    "Know the exact count? Set both values to the same number.": (
+        "Если число говорящих известно, укажите его в обоих полях."
+    ),
+    "Minimum": ("Минимум"),
+    "Maximum": ("Максимум"),
+    "Minimum cannot exceed maximum.": ("Минимум не может быть больше максимума."),
+    "Token found in settings.": ("Токен найден в настройках."),
+    "Without a token, select Nemotron 3 or turn off speaker identification.": (
+        "Без токена выберите Nemotron 3 или отключите определение говорящих."
+    ),
+    "Install the selected engine in Settings.": ("Установите выбранный движок в настройках."),
+    "Set up Nemotron 3 in Settings → Identify speakers.": (
+        "Настройте Nemotron 3 в разделе «Настройки → Определять говорящих»."
+    ),
+    "In Settings, enter a Hugging Face token for pyannote or select Nemotron 3.": (
+        "В настройках введите токен Hugging Face для pyannote или выберите Nemotron 3."
+    ),
+    "Transcription only": ("Без разделения по голосам"),
     "Realtime model in file mode. Timestamps follow audio windows.": (
         "Режим обработки файлов. Время реплик соответствует границам фрагментов аудио."
     ),
