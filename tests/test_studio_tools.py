@@ -80,7 +80,7 @@ def test_reprocessing_settings_exclude_credentials(recording, monkeypatch):
     assert recording.settings["engine"] == "whisper"
     assert recording.versions()
     for path in recording.folder.rglob("*.json"):
-        assert "fixture-secret" not in path.read_text()
+        assert "fixture-secret" not in path.read_text(encoding="utf-8")
 
 
 def test_document_exports_use_latest_speaker_text_and_escape_markup(recording):
