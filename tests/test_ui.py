@@ -261,3 +261,34 @@ def test_cached_pyannote_only_shows_status_when_enabled(monkeypatch):
     assert not any(t.key == "hf_token_input" for t in app.sidebar.text_input)
     app.sidebar.toggle(key="diarize").set_value(False).run()
     assert not any("Ready offline" in c.value for c in app.sidebar.caption)
+
+
+def test_reprocessing_button_and_result(monkeypatch, tmp_path):
+    from speaker_transcribe.ui import app as workspace
+    from speaker_transcribe.ui.library import Recording
+    from speaker_transcribe.ui.sidebar import Choices
+    from speaker_transcribe.ui.source import Source
+
+    item = Recording(Source(path=str(tmp_path / "voice.wav")))
+    monkeypatch.setattr(workspace, "load_library", lambda: ({item.uid: item}, []))
+    monkeypatch.setattr(Choices, "can_run", True)
+    monkeypatch.setattr(workspace, "start_batch", lambda items, choices: None)
+    monkeypatch.setattr(workspace, "render_transcript", lambda item: None)
+    app = _run(monkeypatch)
+    app.button(key="reprocess_" + item.uid).click().run()
+    assert not app.exception
+    assert app.button(key="running_" + item.uid).disabled
+    item.segments = [TranscriptSegment(0, 1, "A", "test")]
+    item.generation = "new"
+    item.timeline = {"text_changed": True, "steps": [], "total": 1}
+    app.run()
+    assert not app.exception
+    assert not app.button(key="reprocess_" + item.uid + "new").disabled
+    assert any("updated transcript" in note.value for note in app.success)
+    item.timeline["text_changed"] = False
+    app.run()
+    assert any("text is unchanged" in note.value for note in app.success)
+    item.error = "worker failed"
+    app.run()
+    assert any("previous transcript" in note.value for note in app.warning)
+    assert not app.success

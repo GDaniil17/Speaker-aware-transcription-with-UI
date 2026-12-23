@@ -30,6 +30,7 @@ from speaker_transcribe.runtime import detect_backend, engine_available
 from speaker_transcribe.ui.formatting import format_duration, format_size, format_step_duration
 from speaker_transcribe.ui.i18n import tr
 from speaker_transcribe.ui.library import _write
+from speaker_transcribe.ui.revision_diff import render_diff
 from speaker_transcribe.ui.run import _pool, show_token_needed
 
 
@@ -260,8 +261,12 @@ def compare_text(original, current):
     st.html('<div style="overflow-wrap:anywhere">' + " ".join(pieces) + "</div>")
 
 
-def versions(item):
-    if item.segments and st.button(tr("Save version"), icon=":material/bookmark_add:"):
+def versions(item, latest=False):
+    if (
+        not latest
+        and item.segments
+        and st.button(tr("Save version"), icon=":material/bookmark_add:")
+    ):
         item.checkpoint()
         st.success(tr("Saved locally"))
     paths = item.versions()
@@ -272,20 +277,29 @@ def versions(item):
     def label(path):
         return datetime.fromtimestamp(path.stat().st_mtime).strftime("%d.%m.%Y %H:%M:%S.%f")[:-3]
 
-    path = st.selectbox(tr("Saved versions"), paths, format_func=label)
+    if latest:
+        name = (item.timeline or {}).get("previous_version")
+        path = next((p for p in paths if p.name == name), None) if name else paths[0]
+        if not path:
+            st.warning(tr("No saved versions yet."))
+            return
+        st.caption(label(path))
+    else:
+        path = st.selectbox(tr("Saved versions"), paths, format_func=label)
     previous = item.previous(path)
     rows = previous.edited_segments()
     st.caption(f"{previous.model} · {len(rows)} {tr('Lines')} · {previous.detector}")
     with st.expander(tr("Settings")):
         st.json(previous.settings, expanded=False)
-    with st.container(height=235):
+    with st.expander(tr("Saved transcript")), st.container(height=235):
         st.text("\n".join(f"{r.speaker}: {r.text}" for r in rows))
-    with st.expander(tr("First differences from current text")):
-        compare_text(
-            " ".join(r.text for r in item.edited_segments()), " ".join(r.text for r in rows)
-        )
-    if st.button(tr("Restore version"), type="primary"):
+    key = item.uid + item.generation + path.stem
+    render_diff(rows, item.edited_segments(), key)
+    if st.button(tr("Restore version"), type="primary", key="restore_" + key):
+        if previous.timeline:
+            previous.timeline.pop("text_changed", None)
         item.publish(previous)
+        st.session_state.restored_version = item.uid
         refresh(item)
 
 
@@ -485,8 +499,8 @@ def open_tools(item, choices, mode, request=None):
     def dialog():
         st.caption(tr("The current transcript is saved as a version before replacement."))
         try:
-            if mode == "Versions":
-                versions(item)
+            if mode in ("Versions", "Compare with previous version"):
+                versions(item, latest=mode != "Versions")
             else:
                 compare(item, choices, request)
         except (OSError, ValueError, KeyError) as exc:

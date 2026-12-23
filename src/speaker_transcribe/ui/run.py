@@ -180,6 +180,10 @@ def _execute(pool: WorkerPool, item: Recording, settings: Settings, live: _LiveS
             )
         candidate.timeline = live.timeline()
         candidate.timeline["completed_at"] = time.time()
+        if item.segments:
+            candidate.timeline["text_changed"] = [r.text for r in item.edited_segments()] != [
+                r.text for r in candidate.segments
+            ]
         candidate.settings = {
             k: v for k, v in vars(settings).items() if k not in {"input_path", "hf_token"}
         }

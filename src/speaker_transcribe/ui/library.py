@@ -90,7 +90,9 @@ class Recording:
             return
         versions = self.folder / "versions"
         versions.mkdir(mode=0o700, exist_ok=True)
-        _write(versions / f"{time.time_ns()}.json", self.snapshot())
+        path = versions / f"{time.time_ns()}.json"
+        _write(path, self.snapshot())
+        return path
 
     def versions(self):
         return sorted((self.folder / "versions").glob("[0-9]*.json"), reverse=True)
@@ -104,7 +106,9 @@ class Recording:
 
     def publish(self, candidate):
         """Publish the new generation atomically after archiving the previous one."""
-        self.checkpoint()
+        checkpoint = self.checkpoint()
+        if checkpoint and candidate.timeline is not None:
+            candidate.timeline = dict(candidate.timeline, previous_version=checkpoint.name)
         previous = self.edits_path
         candidate.generation = uuid4().hex
         candidate.save()

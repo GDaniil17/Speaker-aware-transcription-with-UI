@@ -167,7 +167,7 @@ def _show_batch_notice() -> None:
     failed = sum(bool(error) for _, error, _ in results)
     if len(results) == 1 and not failed:
         name, _, lines = results[0]
-        message = f"{name} · {tr('Transcript updated')} · {tr('Lines')} {lines}"
+        message = f"{name} · {tr('Processing finished')} · {tr('Lines')} {lines}"
     else:
         message = f"{tr('Processing finished')} · {tr('Succeeded')} {len(results) - failed}"
         if failed:
@@ -440,12 +440,23 @@ def _workspace(library: dict[str, Recording], choices: Choices) -> None:
             if hint := choices.setup_hint():
                 st.info(hint)
             st.caption(tr("The current transcript is saved as a version before replacement."))
-            if st.button(
+            slot = st.empty()
+            if slot.button(
                 tr("Start reprocessing"),
+                key="reprocess_" + item.uid + item.generation,
                 icon=":material/play_arrow:",
                 type="primary",
                 disabled=not choices.can_run or is_processing(item.uid),
             ):
+                # watch_batch blocks this render until the worker finishes.
+                slot.button(
+                    tr("Start reprocessing"),
+                    key="running_" + item.uid,
+                    icon=":material/hourglass_top:",
+                    type="primary",
+                    disabled=True,
+                )
+                st.info(tr("Processing this recording…"))
                 start_batch([item], choices)
         details = [item.model]
         if item.detector != "off":
@@ -459,10 +470,32 @@ def _workspace(library: dict[str, Recording], choices: Choices) -> None:
             )
 
         heading.caption("  ·  ".join(details))
+        if st.session_state.pop("restored_version", None) == item.uid:
+            heading.success(tr("Version restored."))
         if item.error:
+            if item.segments is not None:
+                st.warning(
+                    tr("Reprocessing failed. The previous transcript and edits are still shown.")
+                )
             st.error(item.error)
+        elif "text_changed" in (item.timeline or {}):
+            if not item.segments:
+                message = tr(
+                    "Reprocessing finished. No speech detected. The previous text is in Versions."
+                )
+            elif item.timeline["text_changed"]:
+                message = tr("Reprocessing finished. The updated transcript is shown below.")
+            else:
+                message = tr("Reprocessing finished. The text is unchanged.")
+            heading.success(f"{message} · {tr('Lines')} {len(item.segments or [])}")
+            if heading.button(
+                tr("Compare with previous version"),
+                icon=":material/difference:",
+                key="diff_" + item.uid + item.generation,
+            ):
+                studio.open_tools(item, choices, "Compare with previous version")
         if item.segments:
             render_transcript(item)
-        elif not item.error:
+        elif not item.error and "text_changed" not in (item.timeline or {}):
             st.warning(tr("No speech detected in the selected fragment."))
         show_last_run(item.timeline)
