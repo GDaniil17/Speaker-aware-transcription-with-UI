@@ -46,9 +46,7 @@ def window_samples(samples, start: float, end: float):
 def load_model(settings: Settings, progress=None, on_progress=None):
     """Load or reuse the processor and model without decoding any audio."""
     if not engine_available("cohere"):
-        raise RuntimeError(
-            "Cohere Transcribe 2 requires Transformers 5.27+. Restart Speaker Live."
-        )
+        raise RuntimeError("Cohere Transcribe 2 requires Transformers 5.27+. Restart Speaker Live.")
 
     import torch
     from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor
