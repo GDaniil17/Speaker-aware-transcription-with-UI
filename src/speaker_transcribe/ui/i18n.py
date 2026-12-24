@@ -150,6 +150,18 @@ RU: dict[str, str] = {
     ),
     "Preview edited line": "Реплика после замены",
     "Versions": "Версии",
+    "Compare with previous version": "Сравнить с предыдущей версией",
+    "Version restored.": "Версия восстановлена.",
+    "Saved transcript": "Сохранённая расшифровка",
+    "Changes": "Изменения",
+    "Added": "Добавлено",
+    "Removed": "Удалено",
+    "Changed": "Изменено",
+    "Before": "Было",
+    "Now": "Стало",
+    "Timing only": "Только таймкоды",
+    "Include timing-only changes": "Показать также изменения только в таймкодах",
+    "No differences in text, speakers or timing.": "Текст, спикеры и таймкоды совпадают.",
     "Review": "Проверить",
     "Repeated text": "Повтор текста",
     "Long pause": "Длинная пауза",
@@ -340,11 +352,17 @@ RU: dict[str, str] = {
         "Новая расшифровка появится здесь. Текущие правки будут заменены."
     ),
     "Start reprocessing": "Начать повторную обработку",
-    "Current settings replace the transcript and edits on success.": (
-        "Применятся настройки слева. После успешной обработки расшифровка и правки будут заменены."
+    "Reprocessing failed. The previous transcript and edits are still shown.": (
+        "Повторная обработка не удалась. На странице остался прежний текст с правками."
     ),
-    "The previous result is kept if processing fails.": (
-        "При ошибке предыдущий результат сохранится."
+    "Reprocessing finished. No speech detected. The previous text is in Versions.": (
+        "Повторная обработка завершена. Речь не найдена. Прежний текст доступен в разделе «Версии»."
+    ),
+    "Reprocessing finished. The updated transcript is shown below.": (
+        "Повторная обработка завершена. Ниже показан обновлённый текст."
+    ),
+    "Reprocessing finished. The text is unchanged.": (
+        "Повторная обработка завершена. Текст не изменился."
     ),
     "Retry": "Повторить обработку",
     "Remove recording": "Убрать запись",

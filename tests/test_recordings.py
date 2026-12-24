@@ -259,6 +259,15 @@ def test_reprocessing_preserves_failed_result_and_replaces_success(tmp_path, mon
         restored = load_library()[0][item.uid]
         assert restored.edited_segments()[0].text == "new"
         assert not restored.error and not restored.draft and restored.model == "tiny"
+        assert restored.timeline["text_changed"] is True
+        item.edit({"changes": {"0": {"text": "corrected"}}})
+        monkeypatch.setattr(
+            ui_run,
+            "run_pipeline",
+            lambda *a, **kw: [pipeline.TranscriptSegment(0, 4, "A", "corrected")],
+        )
+        ui_run._execute(pool, item, settings, ui_run._LiveStatus())
+        assert load_library()[0][item.uid].timeline["text_changed"] is False
     finally:
         pool.close()
 

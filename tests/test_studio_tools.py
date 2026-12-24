@@ -141,3 +141,61 @@ def test_timing_for_repeated_words():
     assert studio.word_bounds(row, 6, 11) == (3, 3.8)
     assert studio.word_bounds(row, 0, 9) == (1, 3.8)
     assert studio.word_bounds(replace(row, text="Другой текст"), 1, 6) is None
+
+
+def test_revision_changes():
+    from speaker_transcribe.ui.revision_diff import changes, highlight
+
+    old = [TranscriptSegment(i, i + 1, "A", str(i)) for i in range(6)]
+    new = [
+        old[0],
+        replace(old[2], text="new"),
+        replace(old[3], speaker="B"),
+        replace(old[4], start=4.2),
+        old[5],
+        TranscriptSegment(6, 7, "B", "added"),
+    ]
+    assert list(changes(old, new)) == [
+        ("Removed", old[1], None),
+        ("Changed", old[2], new[1]),
+        ("Changed", old[3], new[2]),
+        ("Timing only", old[4], new[3]),
+        ("Added", None, new[5]),
+    ]
+    assert not list(changes(old, old))
+    left, right = highlight("Hello <script>", "Hello world")
+    assert "<del" in left and "<script>" not in left and "&lt;" in left
+    assert "<ins" in right and "world" in right
+
+
+def test_diff_dialog_restores_exact_preprocessing_version(recording):
+    from streamlit.testing.v1 import AppTest
+
+    original = recording.edited_segments()
+    recording.publish(
+        replace(
+            recording,
+            segments=[TranscriptSegment(0, 3, "C", "New result")],
+            draft={},
+            timeline={"text_changed": True, "steps": [], "total": 1},
+        )
+    )
+    recording.checkpoint()
+
+    def workspace_page():
+        import streamlit as st
+
+        from speaker_transcribe.ui.studio import open_tools
+
+        if "restored_version" not in st.session_state:
+            open_tools(st.session_state.item, None, "Compare with previous version")
+
+    app = AppTest.from_function(workspace_page, default_timeout=30)
+    app.session_state.item = recording
+    app.run()
+    assert not app.exception
+    next(b for b in app.button if b.label == "Restore version").click().run()
+    assert not app.exception
+    restored = load_library()[0][recording.uid]
+    assert restored.edited_segments() == original
+    assert restored.previous(restored.versions()[0]).edited_segments()[0].text == "New result"
