@@ -1,0 +1,31 @@
+name: Speaker Live
+on:
+  push:
+    paths: ['extension/**', '.github/workflows/speaker-live.yml']
+  pull_request:
+    paths: ['extension/**', '.github/workflows/speaker-live.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: extension
+    env:
+      PYTHONUTF8: '1' # as in Start.bat
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install with the one-click launcher
+        shell: pwsh
+        run: |
+          cmd /c "Start.bat --install-only"
+          if ($LASTEXITCODE) { throw 'Installation failed' }
+      - name: Build the extension and run the tests
+        shell: pwsh
+        run: |
+          .\.venv\Scripts\python.exe build.py
+          if ($LASTEXITCODE) { throw 'Build failed' }
+          .\.tools\uv-0.7.12\uv-0.7.12.data\scripts\uv.exe run --frozen python -m pytest -q

@@ -1,0 +1,46 @@
+<!doctype html><html lang="ru"><meta charset="utf-8">
+<style>
+body{background:#10151d;color:#eef3ec;width:330px;margin:18px;font:14px system-ui}
+h1{font-size:17px;letter-spacing:2px;color:#c3ef99;margin:0 0 10px}label{display:grid;gap:5px;margin:10px 0;color:#cad2df}
+select,button,input{box-sizing:border-box;width:100%;min-width:0;background:#1a222e;color:white;font:inherit;border:1px solid #374456;padding:9px;border-radius:9px}
+button{cursor:pointer}button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid #c3ef99;outline-offset:2px}
+#start{background:#c3ef99;color:#101619;font-weight:650}section{display:flex;gap:8px;margin-top:12px}#allow{margin-top:12px}
+small,p{color:#b6c4d4;line-height:1.45}summary{cursor:pointer}input[type=file]{font-size:12px}[hidden]{display:none!important}
+.card{border:1px solid #374456;border-radius:11px;padding:10px 12px;margin:10px 0;line-height:1.4}
+.card.good{border-color:#6f9a4c}.card.bad{border-color:#b98545}
+progress{display:block;width:100%;height:7px;margin-top:8px;accent-color:#c3ef99}
+ol{margin:8px 0;padding-left:20px;color:#cad2df;line-height:1.45}li{margin:5px 0}code{color:#c3ef99;overflow-wrap:anywhere}
+.tabs{display:flex;gap:6px;margin-top:10px}.tabs button{padding:5px}.tabs [aria-pressed=true]{border-color:#c3ef99;color:#c3ef99}
+dl{display:grid;grid-template-columns:1fr auto;gap:4px;margin:0}dt{color:#b6c4d4}dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums}
+#line{position:relative;height:7px;margin:9px 0 6px;border-radius:4px;background:#2b3646;overflow:hidden}
+#line i{position:absolute;top:0;bottom:0;background:#86b35f}#line b{position:absolute;top:0;bottom:0;width:2px;background:white}
+</style>
+<h1>SPEAKER · LIVE</h1>
+<div class="card" id="server" role="status"><span id="state">Проверяю подключение…</span><progress id="load" max="1" hidden></progress></div>
+<div class="card" id="pace" hidden>
+ <dl><dt>Распознавание</dt><dd id="speed"></dd><dt>Просмотр</dt><dd id="rate"></dd><dt>Запас субтитров</dt><dd id="lead"></dd></dl>
+ <div id="line"></div><small id="advice"></small>
+</div>
+<label>Модель<select id="model"><option value="cohere">Cohere Transcribe 2</option><option value="whisper">Whisper Turbo v3</option></select></label>
+<label>Язык речи<select id="lang"><option value="">Автоматически</option><option value="ja">Японский</option><option value="en">Английский</option><option value="ru">Русский</option><option value="zh">Китайский</option><option value="ko">Корейский</option><option value="de">Немецкий</option><option value="fr">Французский</option><option value="es">Испанский</option></select></label>
+<label>Поиск речи<select id="vad" title="Определяет, где в звуке говорят. Музыка и тишина не распознаются."><option value="">Обычный</option><option value="gigaam">GigaAM VAD · пропускать музыку и тишину</option></select></label>
+<label>Вторая строка<select id="second"><option value="site">Субтитры видео</option><option value="none">Выключена</option><option value="file">Открыть SRT / VTT</option></select></label>
+<input type="file" id="file" accept=".srt,.vtt" hidden>
+<details id="setup"><summary>Как запустить на компьютере</summary>
+ <div class="tabs"><button id="win" type="button">Windows</button><button id="mac" type="button">Mac</button></div>
+ <ol id="win-steps">
+  <li>Откройте распакованную папку <code>Speaker-Live</code>.</li>
+  <li>Дважды щёлкните <code>Start-Windows.bat</code>. Если появится синее окно защиты Windows, нажмите «Подробнее», затем «Выполнить в любом случае».</li>
+  <li>Дождитесь слова «готова» и не закрывайте окно.</li>
+ </ol>
+ <ol id="mac-steps">
+  <li>Откройте распакованную папку <code>Speaker-Live</code>.</li>
+  <li>Дважды щёлкните <code>Start-Mac.command</code>. Если Mac не даёт открыть файл, зайдите в «Системные настройки» → «Конфиденциальность и безопасность» и нажмите «Всё равно открыть».</li>
+  <li>Дождитесь слова «готова» и не закрывайте окно.</li>
+ </ol>
+ <small>Python и модели скачаются сами. Первый запуск занимает время и около 10 ГБ на диске, следующие быстрые. Ключ подставляется автоматически.</small>
+ <details id="manual"><summary>Ввести ключ вручную</summary><label>Ключ из окна Speaker Live<input id="key" type="password" autocomplete="off"></label></details>
+</details>
+<section><button id="start">Запустить</button><button id="stop">Остановить</button></section>
+<button id="allow" hidden></button>
+<p role="status" id="status"></p><script src="popup.js"></script></html>

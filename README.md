@@ -14,6 +14,8 @@ JSON, DOCX or Markdown.
 
 ![Studio with pinned history, playback controls, a bookmarked quote and a comment](docs/screenshots/transcript-editor.png)
 
+[Speaker Live](extension/README.md) is a browser extension that shows live subtitles over videos on websites.
+
 ## Features
 
 - **Runs locally.** Audio and video stay on your machine; telemetry is off.
