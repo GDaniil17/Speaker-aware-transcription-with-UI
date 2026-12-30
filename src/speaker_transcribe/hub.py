@@ -94,7 +94,8 @@ def local_repo_snapshot(repo_id: str, required: str = "config.yaml") -> Path | N
     try:
         from huggingface_hub import snapshot_download
 
-        path = Path(snapshot_download(repo_id, local_files_only=True))
+        # Filtered downloads can omit unrelated files such as the model card.
+        path = Path(snapshot_download(repo_id, local_files_only=True, allow_patterns=[required]))
     except Exception:
         return None
     return path if (path / required).is_file() else None

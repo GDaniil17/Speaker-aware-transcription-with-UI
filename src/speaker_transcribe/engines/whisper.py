@@ -10,7 +10,7 @@ from speaker_transcribe.audio import read_wav_samples
 from speaker_transcribe.catalog import mlx_repo_for
 from speaker_transcribe.config import Settings
 from speaker_transcribe.engines.common import ProgressBarFn, ProgressFn, cached_model, log
-from speaker_transcribe.hub import ensure_whisper_model_downloaded
+from speaker_transcribe.hub import ensure_whisper_model_downloaded, local_repo_snapshot
 from speaker_transcribe.runtime import perf_cores
 from speaker_transcribe.transcript import TranscriptSegment, speaker_for
 from speaker_transcribe.vocabulary import prompt
@@ -33,11 +33,13 @@ def transcribe_mlx(
     log(progress, f"Transcribing with MLX ({repo})…")
     if on_progress:
         on_progress("Transcribing (MLX, no live progress)", 0.0, None)
+    # Pass a local path so MLX never rechecks the Hub for cached weights.
+    snapshot = local_repo_snapshot(repo, required="config.json")
     result = mlx_whisper.transcribe(
         # Samples rather than a path: mlx-whisper would decode a path by running
         # a binary named `ffmpeg`, which a machine without one lacks.
         read_wav_samples(wav_path),
-        path_or_hf_repo=repo,
+        path_or_hf_repo=str(snapshot) if snapshot else repo,
         language=settings.language,
         temperature=settings.temperature,
         compression_ratio_threshold=settings.compression_ratio_threshold,
