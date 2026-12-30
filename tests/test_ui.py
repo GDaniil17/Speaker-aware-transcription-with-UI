@@ -128,22 +128,6 @@ def test_long_waveform_keeps_tail_and_bounds_size():
     assert _peaks(BytesIO(bytes(160))) == [0]
 
 
-def test_local_multiselect_adds_to_queue_without_duplicates(tmp_path, monkeypatch):
-    monkeypatch.setenv("SPEAKER_LIBRARY", str(tmp_path / "library"))
-    files = [str(tmp_path / name) for name in ("one.wav", "two.mp3", "three.wav")]
-    for path in files:
-        Path(path).touch()
-    app = _run(monkeypatch)
-    app.session_state.browse_dir = str(tmp_path)
-    app.segmented_control[0].set_value("Local path").run()
-    app.text_area(key="picked_paths").set_value(files[0]).run()
-    app.multiselect(key=f"local_files_{tmp_path}").set_value(files).run()
-    app.button(key=f"add_{tmp_path}").click().run()
-    assert not app.exception
-    assert app.text_area(key="picked_paths").value.splitlines() == files
-    assert any("Transcribe · 3" in button.label for button in app.button)
-
-
 def test_file_workers_default_auto_and_manual(monkeypatch):
     from speaker_transcribe.ui import sidebar
 

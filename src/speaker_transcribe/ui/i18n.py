@@ -387,11 +387,34 @@ RU: dict[str, str] = {
     "Local path": "Файлы на компьютере",
     "Local files, one path per line": "Пути к файлам, по одному на строку",
     "Check file path and format": "Проверьте путь и формат файла",
-    "Add selected": "Добавить выбранные",
     "Audio or video file": "Аудио или видео",
-    "Browse files on this machine": "Выбрать файл на компьютере",
     "Path to an existing file on this machine": "Путь к файлу на этом компьютере",
-    "Browse": "Просмотр",
+    "Choose files": "Выбрать файлы",
+    "Recordings on this computer": "Записи на компьютере",
+    "Folder path": "Путь к папке",
+    "Go": "Перейти",
+    "There is no such folder.": "Такой папки нет.",
+    "Home folder": "Домашняя папка",
+    "Movies": "Фильмы",
+    "Videos": "Видео",
+    "Music": "Музыка",
+    "Documents": "Документы",
+    "Desktop": "Рабочий стол",
+    "Downloads": "Загрузки",
+    "Drives": "Диски",
+    "Up one level": "На уровень выше",
+    "This folder cannot be opened. Is the disk connected?": (
+        "Папка не открывается. Подключён ли диск?"
+    ),
+    "No audio or video in this folder.": "Аудио и видео здесь нет.",
+    "Not everything is shown. Type a path above to go further.": (
+        "Показано не всё. Чтобы открыть остальное, введите путь выше."
+    ),
+    "Tick recordings in any folders.": "Отметьте записи, можно в разных папках.",
+    "Files selected": "Выбрано файлов",
+    "Tick this folder": "Отметить все здесь",
+    "Untick this folder": "Снять все здесь",
+    "Add files": "Добавить",
     "Permission denied for this folder.": "Нет доступа к этой папке.",
     "File not found.": "Файл не найден.",
     "Transcribe": "Начать обработку",
@@ -475,8 +498,6 @@ RU: dict[str, str] = {
     "If progress stops, retry the recording in smaller pieces.": (
         "Если обработка остановится, повторить её по небольшим фрагментам."
     ),
-    "— select a folder or file —": "— выберите папку или файл —",
-    "⬆️  .. (up one level)": "⬆️  .. (на уровень выше)",
     "Click a timestamp to play from there. Edit speakers and lines below.": (
         "Нажмите на время, чтобы перейти к нужному месту. Ниже можно править реплики и говорящих."
     ),

@@ -186,8 +186,10 @@ You only need the token once. After the first run the model is cached in
 2. **Choose the recording language**, or leave **Auto-detect** on.
 3. **Identify speakers** (full mode): optionally set the minimum and maximum number
    of people.
-4. **Add recordings** by selecting several audio or video files at once, or enter
-   local paths, one per line. Each recording is copied to disk when processing starts.
+4. **Add recordings** by uploading several audio or video files at once. For files that
+   are already on this computer, open **Local path → Choose files**: tick recordings in
+   any folders or drives, or type a path. Each recording is copied to disk when
+   processing starts.
 5. Set **Audio range** if needed. The range and sidebar options apply to each file.
 6. Click **Transcribe**. Under **Advanced settings → Parallel processing**,
    Auto picks a limit based on the engine, model, CPU and speaker settings.
