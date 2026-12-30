@@ -21,3 +21,6 @@ docs
 tests
 data
 .venv-speech
+
+cinema/
+extension/
