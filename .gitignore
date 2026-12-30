@@ -33,3 +33,7 @@ static/*
 
 # Local browser checks and screen recordings
 /output/playwright/
+
+# Local subprojects
+/cinema/
+/extension/
